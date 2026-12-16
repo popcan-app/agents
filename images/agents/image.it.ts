@@ -144,6 +144,44 @@ test("without Landlock memory and pipes stay closed, and the supervisor says wha
   expect(errors).toContain("cannot keep scripts apart by files and signals")
 }, 30_000)
 
+const LIMIT = `const { dlopen, ptr } = await import("bun:ffi")
+const arm = process.arch === "arm64"
+const args = ["i64", "i64", "i64", "i64", "i64"]
+const libc = dlopen("libc.musl-" + (arm ? "aarch64" : "x86_64") + ".so.1", { syscall: { args, returns: "i64" } }).symbols
+const call = (...x) => Number(libc.syscall(...x.map(BigInt), ...Array(5 - x.length).fill(0n)))
+const second = ptr(new BigUint64Array([1n, 1n]))
+const one = ptr(new BigUint64Array([1n]))
+const tmp = ptr(Buffer.from("/tmp\\0"))
+const others = { limit: 0, priority: 0, processor: 0 }
+for (let pid = 1; pid < process.pid; pid++) {
+  if (call(arm ? 261 : 302, pid, 0, second) === 0) others.limit++
+  if (call(arm ? 140 : 141, 0, pid, 5) === 0) others.priority++
+  if (call(arm ? 122 : 203, pid, 8, one) === 0) others.processor++
+}
+const watch = call(arm ? 27 : 254, call(arm ? 26 : 253, 0), tmp, 0x100)
+const own = call(arm ? 261 : 302, 0, 7, 0, ptr(new BigUint64Array(2)))
+return { ...others, watch, shared: call(arm ? 194 : 29, 0, 4096, 0o1600), own }`
+
+test("a script cannot limit or slow other processes, watch /tmp or leave shared memory", async () => {
+  const { client } = bare()
+  const { done } = await client.run(bodyOf(LIMIT))
+  expect(done?.value ?? done?.err).toEqual({ limit: 0, priority: 0, processor: 0, watch: -1, shared: -1, own: 0 })
+  await client.close()
+}, 30_000)
+
+test("answers a script never reads do not end its neighbours", async () => {
+  const { client } = container()
+  const victim = client.start(request(skill('for (let i = 0; i < 25; i++) await Bun.sleep(200); return "alive"')))
+  const body = `JSON.stringify = () => '{"kind":"host","module":"http","fn":"fetch","args":[]}'
+for (let i = 0; i < 300; i++) step("x")
+for (;;) {}`
+  const big = "x".repeat(4 << 20)
+  const over = { modules: { http: ["fetch"] } }
+  expect((await client.run(request(skill(body), over), () => ({ value: big }))).reason).toBe("memory")
+  expect((await victim.result).done?.value).toBe("alive")
+  await client.close()
+}, 60_000)
+
 test("a process that outlives its session is removed", async () => {
   const { client, name } = bare()
   const stray = `return Bun.spawn([process.execPath, "-e", "for (;;) {}"], { detached: true, stdio: ["inherit", "inherit", "inherit"] }).pid`

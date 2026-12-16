@@ -4,11 +4,13 @@ import { Decoder } from "./frames"
 import { confine, landlockAbi, SIGNALS_ABI } from "./landlock"
 import { limitStack } from "./libc"
 import { measureContainer, measureProcesses } from "./memory"
+import { closeCalls } from "./seccomp"
 import { Supervisor } from "./supervisor"
 
 const MAX_SESSIONS = 32
 const MAX_BYTES = 512 << 20
 const CHECK_EVERY_MS = 50
+const RUNNER_FLAGS = ["--smol", "--no-macros", "--no-install", "--no-addons"]
 const START = "--start"
 const CONTAINER = "--container"
 
@@ -25,18 +27,19 @@ function start(runner: string): never {
       "/proc/self": "read",
     })
   }
-  process.execve?.(process.execPath, [process.execPath, "--smol", runner], process.env)
+  closeCalls()
+  process.execve?.(process.execPath, [process.execPath, ...RUNNER_FLAGS, runner], process.env)
   throw new Error("the runner did not start")
 }
 
 function command(runner: string): string[] {
-  const bun = [process.execPath, "--smol"]
-  if (process.platform === "linux") return [...bun, import.meta.path, START, runner]
+  if (process.platform === "linux") return [process.execPath, "--smol", import.meta.path, START, runner]
   return [
     "/bin/sh",
     "-c",
     'ulimit -Ss 8176; exec /usr/bin/env -u PWD -u OLDPWD -u SHLVL -u _ "$0" "$@"',
-    ...bun,
+    process.execPath,
+    ...RUNNER_FLAGS,
     runner,
   ]
 }

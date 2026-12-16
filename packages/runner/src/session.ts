@@ -284,7 +284,7 @@ export function errorOf(e: unknown): WireError {
   if (e instanceof Error && /out of memory/i.test(e.message)) return failure("tooLarge", "memory").wire
   let text: string
   try {
-    text = e instanceof Error ? e.message : String((e as { message?: unknown } | null)?.message ?? e)
+    text = String((e as { message?: unknown } | null)?.message ?? e)
   } catch {
     text = "unknown error"
   }

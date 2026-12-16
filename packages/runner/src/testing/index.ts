@@ -77,7 +77,7 @@ export async function play(
   answer: Answer = () => ({ value: null }),
 ): Promise<{ messages: Message[]; done: Done | undefined; code: number }> {
   const dir = mkdtempSync(join(tmpdir(), "runner-test-"))
-  const child = Bun.spawn(["/bin/sh", "-c", STACK, process.execPath, "--smol", runnerBundle()], {
+  const child = Bun.spawn(["/bin/sh", "-c", STACK, process.execPath, "--smol", "--no-macros", runnerBundle()], {
     cwd: dir,
     env: { BUN_JSC_useTailCalls: "0", PATH: "", TMPDIR: dir },
     stdin: "pipe",

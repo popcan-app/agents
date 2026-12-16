@@ -59,6 +59,7 @@ jobs:
           IMAGE: popcan-agents:smoke
         run: |
           mise exec -- bun install --frozen-lockfile
+          mise exec -- bun test
           mise exec -- bun run it
       - id: build
         if: github.event_name != 'pull_request'

@@ -33,3 +33,11 @@ The image holds Bun, musl, libgcc, libstdc++, the bundles and licence texts. Wit
 ## 7. `--container` is said, not guessed (2026-12-16)
 
 Counting and ending stray processes is right inside the image and a disaster on a desktop. The image's entry point asks for it; process numbers are no evidence, since `docker run --init` makes the supervisor the second process.
+
+## 8. A small system call filter next to Landlock (2026-12-16)
+
+Landlock does not cover `prlimit`, `setpriority`, `sched_setaffinity`, `inotify` and System V shared memory. With them a script that reached native code could give the supervisor a processor time limit, which ends every session. The filter in `packages/supervisor/src/seccomp.ts` refuses these calls and allows the rest: a full allow list would break with every bump of Bun.
+
+## 9. Macros, package installs and native addons are off (2026-12-16)
+
+Bun runs `import … with { type: "macro" }` while it parses a file, with every module open. Checking a file must not run it, so macros are a compile error. Installs and addons have no use in a session.

@@ -24,8 +24,9 @@ The container is the wall between scripts and the server; run it with all of the
 All sessions share one container and one user. Between them stand, in this order:
 
 - **Landlock**, where the kernel has it: a session reads and writes only its own folder, cannot open TCP connections or look into other processes, and from Landlock ABI 6 (Linux 6.12) cannot send them signals.
+- **A system call filter**: a session cannot change the limits or the priority of other processes, watch `/tmp` for names or leave shared memory behind.
 - **An unreadable Bun binary**: the kernel then keeps the memory, pipes and environment of every process in the image closed to the others, without Landlock too.
-- **Closed modules**: files, child processes, native code, workers and the like are taken away before a skill's code runs. This stops accidents and simple attacks; it is not a wall, and the first two do not rely on it.
+- **Closed modules**: files, child processes, native code, workers and the like are taken away before a skill's code runs. This stops accidents and simple attacks; it is not a wall, and the others do not rely on it.
 
 Not isolated:
 

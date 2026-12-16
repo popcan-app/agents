@@ -15,7 +15,7 @@ function transpiler(name: string): Bun.Transpiler {
   const loader = LOADERS[extname(name)] ?? "ts"
   let t = transpilers.get(loader)
   if (!t) {
-    t = new Bun.Transpiler({ loader })
+    t = new Bun.Transpiler({ loader, macro: false } as unknown as Bun.TranspilerOptions)
     transpilers.set(loader, t)
   }
   return t

@@ -6,11 +6,15 @@ type Status = { parent: number; bytes: number }
 
 const DEPTH = 64
 
+export function parseStatus(text: string): Status {
+  const rows = new Map(text.split("\n").map((row) => [row.split(":", 1)[0], row]))
+  const field = (name: string): number => Number(/^\w+:\s+(\d+)/.exec(rows.get(name) ?? "")?.[1] ?? 0)
+  return { parent: field("PPid"), bytes: field("VmRSS") * 1024 }
+}
+
 function status(pid: number): Status | undefined {
   try {
-    const text = readFileSync(`/proc/${pid}/status`, "utf8")
-    const field = (name: string): number => Number(new RegExp(`^${name}:\\s+(\\d+)`, "m").exec(text)?.[1] ?? 0)
-    return { parent: field("PPid"), bytes: field("VmRSS") * 1024 }
+    return parseStatus(readFileSync(`/proc/${pid}/status`, "utf8"))
   } catch {
     return undefined
   }

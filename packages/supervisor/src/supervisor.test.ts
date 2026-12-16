@@ -171,6 +171,35 @@ function running(pid: number): boolean {
   }
 }
 
+test("answers nobody reads end the session before they fill the memory", async () => {
+  const s = supervise(["/bin/sleep", "1000"])
+  await s.supervisor.handle(open(1))
+  const frames = Array.from({ length: 34 }, () => ({ session: 1, type: DATA, data: new Uint8Array(1 << 20) }))
+  for (const f of frames) void s.supervisor.handle(f)
+  expect(await s.ended).toBe("memory")
+  await s.supervisor.handle(open(2))
+  for (let i = 0; i < 40_000; i++) void s.supervisor.handle({ session: 2, type: DATA, data: new Uint8Array(1) })
+  while (s.supervisor.size > 0) await Bun.sleep(5)
+  expect(s.frames.map((f) => new TextDecoder().decode(f.data))).toEqual(["memory", "memory"])
+  s.supervisor.stop()
+  rmSync(s.dir, { recursive: true })
+})
+
+test("the largest answers pass as long as they are read", async () => {
+  const big = "x".repeat((32 << 20) - 100)
+  const body = "let n = 0; for (let i = 0; i < 3; i++) n += http.fetch().length; return n"
+  const { done, reason } = await client.run(request(skill(body), { modules: { http: ["fetch"] } }), () => ({
+    value: big,
+  }))
+  expect([done?.value, reason]).toEqual([3 * big.length, "done"])
+}, 30_000)
+
+test("code a script makes at run time cannot run a macro", async () => {
+  const inner = 'import { cpus } from "node:os" with { type: "macro" }; export const n = cpus()'
+  const body = `return await import("data:text/typescript," + encodeURIComponent(${JSON.stringify(inner)})).then(() => "ran", String)`
+  expect((await client.run(request(skill(body)))).done?.value).toContain("Macros are disabled")
+})
+
 test("a child the script started dies with the session", async () => {
   const s = supervise(["/bin/sh", "-c", "/bin/sleep 1000 & echo $!"])
   await s.supervisor.handle(open(1))
@@ -194,6 +223,18 @@ test("a session that cannot start ends as failed", async () => {
   expect(readdirSync(missing.dir)).toEqual([])
   missing.supervisor.stop()
   rmSync(missing.dir, { recursive: true })
+})
+
+test.skipIf(process.platform !== "linux")("a script cannot slow or limit other processes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bare-"))
+  const bare = join(dir, "runner.js")
+  writeFileSync(bare, await Bun.file(join(import.meta.dir, "testing/bare.js")).text())
+  const own = new Client(localSupervisor(bare))
+  const body = `const os = process.getBuiltinModule("node:os")
+try { os.setPriority(${process.pid}, 5); return "open" } catch (e) { return e.info?.code ?? e.code }`
+  expect((await own.run(request({ "index.ts": body }))).done?.value).toMatch(/^(EPERM|EACCES)$/)
+  await own.close()
+  rmSync(dir, { recursive: true })
 })
 
 test.skipIf(landlockAbi() < SIGNALS_ABI)(

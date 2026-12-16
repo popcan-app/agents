@@ -1,6 +1,6 @@
 # @popcan/runner
 
-Runs one session of one skill and exits. The build is a single file, `dist/runner.js`; start it with `bun --smol runner.js` in an empty folder it may write to, with `BUN_JSC_useTailCalls=0` (without it a recursion without end never overflows the stack) and a stack limit of about 8 MiB (with a much larger one, sources nested without end crash Bun). The supervisor does all of this.
+Runs one session of one skill and exits. The build is a single file, `dist/runner.js`; start it with `bun --smol --no-macros --no-install --no-addons runner.js` in an empty folder it may write to, with `BUN_JSC_useTailCalls=0` (without it a recursion without end never overflows the stack) and a stack limit of about 8 MiB (with a much larger one, sources nested without end crash Bun). The supervisor does all of this.
 
 ## Protocol 1
 

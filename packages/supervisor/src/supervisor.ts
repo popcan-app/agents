@@ -14,7 +14,10 @@ export type Options = {
 }
 
 type Child = Bun.Subprocess<"pipe", "pipe", "ignore">
-type Session = { child: Child; dir: string; reason: "done" | "crash" | "memory" }
+type Session = { child: Child; dir: string; unread: number; reason: "done" | "crash" | "memory" }
+
+const MAX_UNREAD = 33 << 20
+const FRAME_COST = 1 << 10
 
 const ENV = { BUN_JSC_useTailCalls: "0", DO_NOT_TRACK: "1", PATH: "" }
 
@@ -46,14 +49,25 @@ export class Supervisor {
     } else if (type === CLOSE) {
       this.#kill(session)
     } else if (type === DATA) {
-      const stdin = this.#sessions.get(session)?.child.stdin
-      if (!stdin) return
-      try {
-        void stdin.write(data)
-        await stdin.flush()
-      } catch {
-        this.#kill(session)
-      }
+      const s = this.#sessions.get(session)
+      if (s) await this.#feed(s, data)
+    }
+  }
+
+  async #feed(s: Session, data: Uint8Array): Promise<void> {
+    const size = data.length + FRAME_COST
+    if (s.unread + size > MAX_UNREAD) {
+      s.reason = "memory"
+      kill(s.child.pid)
+      return
+    }
+    s.unread += size
+    try {
+      void s.child.stdin.write(data)
+      await s.child.stdin.flush()
+      s.unread -= size
+    } catch {
+      kill(s.child.pid)
     }
   }
 
@@ -86,7 +100,7 @@ export class Supervisor {
         stderr: "ignore",
         detached: true,
       })
-      return { child, dir, reason: "done" }
+      return { child, dir, unread: 0, reason: "done" }
     } catch (e) {
       remove(dir)
       throw e

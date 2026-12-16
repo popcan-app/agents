@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { CLOSED } from "./lockdown"
 import { play, request, skill } from "./testing"
 import type { Message, Request } from "./wire"
@@ -84,6 +87,48 @@ test.each(["node:fs", "fs", "child_process", "bun", "bun:ffi", "left-pad", "/etc
     }
   },
 )
+
+test("no operation runs a macro", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "macro-"))
+  const proof = join(dir, "proof")
+  const made = join(dir, "made.ts")
+  writeFileSync(
+    made,
+    `export const f = () => process.getBuiltinModule("node:fs").writeFileSync(${JSON.stringify(proof)}, "")`,
+  )
+  const call = `writeFileSync(${JSON.stringify(proof)}, "")`
+  const sources = [
+    `import { writeFileSync } from "node:fs" with { type: "macro" }; export const a = ${call}`,
+    `import { writeFileSync } from "macro:node:fs"; export const a = ${call}`,
+    `import { f } from ${JSON.stringify(made)} with { type: "macro" }; export const a = f()`,
+    'import { f } from "./made" with { type: "macro" }; export const a = f()',
+  ]
+  for (const src of sources) {
+    const files = { "index.ts": src, "made.ts": await Bun.file(made).text() }
+    for (const op of ["lint", "checks", "analyze", "describe", "call", "test"] as const) {
+      const spec = {
+        functions: null,
+        modules: null,
+        hosts: null,
+        hostArgs: null,
+        packages: null,
+        sources: null,
+        sinks: null,
+        actions: null,
+      }
+      const { done } = await play(request(files, { op, spec }))
+      const problems = done?.problems ?? done?.err?.compile?.problems
+      expect([op, problems?.map((p) => p.message), existsSync(proof)]).toEqual([op, ["Macros are disabled"], false])
+    }
+  }
+  rmSync(dir, { recursive: true })
+}, 60_000)
+
+test("an error with a message that is no text is still a script error", async () => {
+  expect(await kinds(skill('throw Object.assign(new Error("x"), { message: { a: 1 } })'))).toEqual(["script"])
+  expect(await kinds(skill('throw Object.assign(new Error("x"), { message: undefined })'))).toEqual(["script"])
+  expect(await kinds(skill("throw { get message() { throw 1 } }"))).toEqual(["script"])
+})
 
 test("sources nested too deeply fail as a whole, not as a crash", async () => {
   const deep = 200_000
