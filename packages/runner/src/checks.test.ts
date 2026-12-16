@@ -8,8 +8,8 @@ test("finds checkpoints, asserts, apps and what they use", () => {
 cp("open", { app: "com.example.app" })
 cp.soft("maybe", opts)
 assert("total", total > 0)
-devices.launch("d", 0, "com.example.app")
-devices.paste("d", "x")
+devices.launch(0, "com.example.app")
+devices.paste("x")
 `
   expect(findChecks({ "index.ts": src, "index.test.ts": 'checkpoint("skipped")' }, limits)).toEqual([
     { file: "index.ts", line: 2, kind: "checkpoint", name: "open", args: { app: '"com.example.app"' } },
@@ -18,6 +18,15 @@ devices.paste("d", "x")
     { file: "index.ts", line: 5, kind: "app", name: "com.example.app", args: { call: "launch" } },
     { file: "index.ts", line: 6, kind: "uses", name: "clipboard", args: {} },
   ])
+})
+
+const names = (code: string) => findChecks({ "a.ts": code }, limits).map((c) => [c.name, c.args["*"]])
+
+test("finds the package of a launch with and without a device id", () => {
+  expect(names('devices.launch(0, "com.example.app")')).toEqual([["com.example.app", undefined]])
+  expect(names('devices.launch("d", 0, "com.example.app")')).toEqual([["com.example.app", undefined]])
+  expect(names("devices.launch(0, pkg)")).toEqual([["", "pkg"]])
+  expect(names('devices.launch(0, "com.example.app", { fresh: true })')).toEqual([["com.example.app", undefined]])
 })
 
 test("too many checks and broken files are refused", () => {

@@ -69,14 +69,16 @@ class Finder {
     return nameOf(m.object) === undefined ? undefined : known(m.property)
   }
 
-  #app(callee: Node): { call: string; arg: number } | undefined {
+  #app(callee: Node, args: Node[]): { call: string; arg: number } | undefined {
     const direct = this.#name(callee)
     if (moves(direct)) return { call: direct, arg: 0 }
     const m = member(callee)
     if (!m) return undefined
     const onDevices = this.#last(m.object) === "devices"
     if (moves(m.property) && (onDevices || nameOf(m.object) !== undefined)) return { call: m.property, arg: 0 }
-    return m.property === "launch" && onDevices ? { call: "launch", arg: 2 } : undefined
+    if (m.property !== "launch" || !onDevices) return undefined
+    // launch(device, display, package) is how skills called it while servers had several devices.
+    return { call: "launch", arg: text(args[2]) === undefined ? 1 : 2 }
   }
 
   #options(kind: string, args: Node[]): Record<string, string> {
@@ -103,7 +105,7 @@ class Finder {
       const args = nodes(n.arguments)
       const { line } = position(n)
       const kind = this.#checkpoint(callee)
-      const app = kind ? undefined : this.#app(callee)
+      const app = kind ? undefined : this.#app(callee, args)
       const m = member(callee)
       const uses = m && this.#last(m.object) === "devices" ? USES[m.property] : undefined
       if (kind) {
