@@ -1,0 +1,17 @@
+{
+  "name": "@popcan/runner",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./wire": "./src/wire.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "build": "bun build src/main.ts --target=bun --minify-syntax --outfile=dist/runner.js"
+  },
+  "dependencies": {
+    "@sveltejs/acorn-typescript": "1.0.13",
+    "acorn": "8.19.2"
+  }
+}

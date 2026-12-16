@@ -1,0 +1,51 @@
+# Architecture
+
+```text
+popcan server ── stdin/stdout of one container ── supervisor ─┬─ runner (session 1)
+  capabilities, limits,        frames                         ├─ runner (session 2)
+  host functions                                              └─ …
+```
+
+`packages/runner` depends on `acorn` and `@sveltejs/acorn-typescript`. `packages/supervisor` depends on nothing; its tests use the runner's. The image is the only place both are put together.
+
+## A session
+
+1. The server opens a session and sends one request. The supervisor makes a folder, then starts itself with `--start`, which limits the stack to 8 MiB, puts the process under Landlock and turns it into the runner with `execve`, so the process number stays the same and no thread is left outside the rules.
+2. The runner checks the files and their imports, writes the ones in use into its folder, and installs the clock and the SDK.
+3. It empties the closed modules, then imports the skill.
+4. Host calls are synchronous for the script: the runner blocks on its input until the server answers.
+5. After `done` the process exits. The supervisor kills what is left of its process group, removes the folder and closes the session.
+
+`lint`, `checks` and `analyze` parse the sources and never run them.
+
+## Who is trusted
+
+The server trusts nothing from here. It checks capabilities, mutations, the number of host calls and every size itself, and stops a session that takes too long by closing it. A script that takes over its own runner can send any message it likes and gains nothing: the SDK already lets it send the same ones.
+
+Inside, the supervisor trusts the server's frames and treats a runner's output as opaque bytes.
+
+## Walls
+
+| Wall                                                              | Stops                                                                         | Tested by                                            |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Container: no network, read-only root, no capabilities, no mounts | reaching the server, the host, the phones                                     | flags are the server's; `image.it.ts` runs with them |
+| Landlock                                                          | other sessions' files, `/proc`, signals (ABI 6), TCP (ABI 4)                  | `image.it.ts`, `supervisor.test.ts` on Linux         |
+| Bun is mode 0111 and owned by root                                | memory, pipes, environment and maps of other processes, also without Landlock | `image.it.ts` with Landlock blocked                  |
+| Closed modules                                                    | accidental and simple use of files, processes, native code                    | `session.test.ts`                                    |
+
+The kernel marks a process whose program its user cannot read as not dumpable, and then refuses `/proc/<pid>/mem`, `fd`, `environ` and the rest to processes of the same user. This matters because the supervisor's standard output is the link to the server: without it, a script could write frames in the name of any session.
+
+The attacks run with `packages/supervisor/src/testing/bare.js`, a runner that keeps every Bun API, so they test the kernel's walls and not the closed modules.
+
+## What is not isolated
+
+- Every session runs as user 65532. A user per session would need privileges the container does not have.
+- Without Landlock: files in `/tmp` of other sessions are open to read and write, and any process can be ended, the supervisor included when it is not process 1 of the container. If the supervisor is process 1 (a container without `--init`), the kernel drops signals it has no handler for, `SIGKILL` from inside among them.
+- Landlock ABI 1 to 5: files are closed, signals are not.
+- CPU, `/tmp`, process numbers and the memory of the whole container are shared. The only limit per session is resident memory, checked every 50 ms, so a fast script can go over it for a moment, and 32 sessions at their limit need more than the container is usually given.
+- Timing between sessions is visible. Skills must not be given secrets that other skills may not learn by timing.
+- The closed modules can be passed: `node:sqlite`, a computed `import` of a path and `Bun.fetch` of a `file:` address still reach files the kernel lets the session read.
+
+## Limits
+
+32 sessions, 512 MiB of resident memory each, 1 MiB per frame, 32 MiB per message. The rest comes with the request.

@@ -1,0 +1,161 @@
+import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs"
+import { join } from "node:path"
+import { CLOSE, DATA, encode, type Frame, MAX_DATA, OPEN } from "./frames"
+import type { Measure } from "./memory"
+
+export type Options = {
+  command: string[]
+  dir: string
+  maxSessions: number
+  maxBytes: number
+  everyMs: number
+  measure: Measure
+  send: (frame: Uint8Array) => Promise<void>
+}
+
+type Child = Bun.Subprocess<"pipe", "pipe", "ignore">
+type Session = { child: Child; dir: string; reason: "done" | "crash" | "memory" }
+
+const ENV = { BUN_JSC_useTailCalls: "0", DO_NOT_TRACK: "1", PATH: "" }
+
+export class Supervisor {
+  readonly #o: Options
+  readonly #sessions = new Map<number, Session>()
+  readonly #timer: ReturnType<typeof setInterval>
+
+  constructor(o: Options) {
+    this.#o = o
+    this.#timer = setInterval(() => this.#weigh(), o.everyMs)
+  }
+
+  get size(): number {
+    return this.#sessions.size
+  }
+
+  stop(): void {
+    clearInterval(this.#timer)
+    for (const s of this.#sessions.values()) {
+      kill(s.child.pid)
+      remove(s.dir)
+    }
+  }
+
+  async handle({ session, type, data }: Frame): Promise<void> {
+    if (type === OPEN) {
+      await this.#open(session, new TextDecoder().decode(data))
+    } else if (type === CLOSE) {
+      this.#kill(session)
+    } else if (type === DATA) {
+      const stdin = this.#sessions.get(session)?.child.stdin
+      if (!stdin) return
+      try {
+        void stdin.write(data)
+        await stdin.flush()
+      } catch {
+        this.#kill(session)
+      }
+    }
+  }
+
+  async #open(id: number, timeZone: string): Promise<void> {
+    if (this.#sessions.has(id)) return
+    if (this.#sessions.size >= this.#o.maxSessions) {
+      await this.#end(id, "busy")
+      return
+    }
+    let s: Session
+    try {
+      s = this.#spawn(timeZone)
+    } catch {
+      await this.#end(id, "failed")
+      return
+    }
+    this.#sessions.set(id, s)
+    void this.#relay(id, s)
+  }
+
+  #spawn(timeZone: string): Session {
+    const dir = realpathSync(mkdtempSync(join(this.#o.dir, "run-")))
+    const tz = /^[A-Za-z0-9_+/-]{0,64}$/.test(timeZone) ? timeZone : ""
+    try {
+      const child = Bun.spawn(this.#o.command, {
+        cwd: dir,
+        env: { ...ENV, TMPDIR: dir, TZ: tz },
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "ignore",
+        detached: true,
+      })
+      return { child, dir, reason: "done" }
+    } catch (e) {
+      remove(dir)
+      throw e
+    }
+  }
+
+  async #relay(id: number, s: Session): Promise<void> {
+    const ended = s.child.exited.finally(() => kill(s.child.pid))
+    try {
+      for await (const chunk of s.child.stdout) {
+        for (let at = 0; at < chunk.length; at += MAX_DATA) {
+          await this.#o.send(encode(id, DATA, chunk.subarray(at, at + MAX_DATA)))
+        }
+      }
+    } catch {
+      s.reason = "crash"
+      kill(s.child.pid)
+    }
+    const code = await ended
+    if (code !== 0 && s.reason === "done") s.reason = "crash"
+    this.#sessions.delete(id)
+    remove(s.dir)
+    await this.#end(id, s.reason)
+  }
+
+  async #end(id: number, reason: string): Promise<void> {
+    await this.#o.send(encode(id, CLOSE, new TextEncoder().encode(reason))).catch(() => {})
+  }
+
+  #kill(id: number): void {
+    const s = this.#sessions.get(id)
+    if (s) kill(s.child.pid)
+  }
+
+  #weigh(): void {
+    const sessions = [...this.#sessions.values()]
+    const bytes = this.#o.measure(sessions.map((s) => s.child.pid))
+    for (const s of sessions) {
+      if ((bytes.get(s.child.pid) ?? 0) <= this.#o.maxBytes) continue
+      s.reason = "memory"
+      kill(s.child.pid)
+    }
+  }
+}
+
+function kill(pid: number): void {
+  try {
+    process.kill(-pid, "SIGKILL")
+  } catch {
+    return
+  }
+}
+
+function remove(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {
+    try {
+      unlock(dir)
+      rmSync(dir, { recursive: true, force: true })
+    } catch {
+      return
+    }
+  }
+}
+
+function unlock(dir: string): void {
+  chmodSync(dir, 0o700)
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) unlock(join(dir, entry.name))
+  }
+}

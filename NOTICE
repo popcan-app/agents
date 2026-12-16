@@ -1,0 +1,29 @@
+agents
+Copyright 2026 Jonas Danila
+
+The code of this repository is licensed under the Apache License 2.0 (see
+LICENSE). The parts listed below keep their own licences.
+
+packages/runner/dist/runner.js, the bundle this repository builds, contains:
+
+  acorn 8.19.2                          MIT   https://github.com/acornjs/acorn
+  @sveltejs/acorn-typescript 1.0.13     MIT   https://github.com/sveltejs/acorn-typescript
+
+The image ghcr.io/popcan-app/agents also contains:
+
+  Bun 1.4.3 (/usr/local/bin/bun)        MIT   https://github.com/oven-sh/bun
+    unmodified, from docker.io/oven/bun:1.4.3-alpine. It links the libraries
+    listed in licenses/bun/LICENSE.md, WebKit's JavaScriptCore (LGPL-2.0) and
+    TinyCC (LGPL-2.1) among them, and the Rust crates of licenses/bun/rust-crates.txt.
+    The source of Bun 1.4.3 and how to relink it with a changed WebKit:
+    https://github.com/oven-sh/bun/tree/bun-v1.4.3
+  musl 1.2.6 (/lib/ld-musl-*.so.1)      MIT   https://musl.libc.org
+  libgcc and libstdc++ 15.2.0           GPL-3.0-or-later WITH GCC-exception-3.1
+    unmodified Alpine Linux 3.24 packages, source: https://gitlab.alpinelinux.org/alpine/aports
+    (main/gcc) and https://gcc.gnu.org
+
+The licence texts are in images/agents/licenses here and in
+/usr/share/doc/agents/licenses in the image; scripts/licences.ts collects them.
+
+CLA.md is adapted from the Individual Contributor License Agreement of the
+Apache Software Foundation (Apache License 2.0).

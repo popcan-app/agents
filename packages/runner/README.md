@@ -1,0 +1,32 @@
+# @popcan/runner
+
+Runs one session of one skill and exits. The build is a single file, `dist/runner.js`; start it with `bun --smol runner.js` in an empty folder it may write to, with `BUN_JSC_useTailCalls=0` (without it a recursion without end never overflows the stack) and a stack limit of about 8 MiB (with a much larger one, sources nested without end crash Bun). The supervisor does all of this.
+
+## Protocol 1
+
+Frames on standard input and output: four bytes of length, big endian, then JSON of at most 32 MiB. The types are in `src/wire.ts`.
+
+The server sends one `Request`: the version, the operation, the skill's files, the limits and the names of the host functions. The runner answers with messages and ends with exactly one `done`, unless the script ended its process. `host`, `now`, `rand`, `checkpoint` and `stepBegin` wait for a `Reply`; `log`, `step` and `stepEnd` do not.
+
+| Operation         | Runs the skill's code | `done` carries      |
+| ----------------- | --------------------- | ------------------- |
+| `describe`        | its top level         | `meta`, `functions` |
+| `call`            | yes                   | `value`             |
+| `test`            | yes                   | `outcomes`          |
+| `lint`, `analyze` | no                    | `problems`          |
+| `checks`          | no                    | `checks`            |
+
+## What it guarantees
+
+- A failure is `done.err` with its kinds, or the number of the host error it came from, so the server gives back its own error and not a copy.
+- The skill imports its own files by relative path and the SDK as `popcan`; any other import written in a file it uses is refused before anything runs.
+- The clock and `Math.random` come from the server, and are fixed at zero when it offers none.
+- Printing becomes log messages. `fetch` and workers are gone.
+- Hostile sources (nested without end, huge, broken) give an error, never a crash without a `done`.
+- The limits it checks (host calls, value size, log lines, files) only save a round trip. The server checks them again.
+
+## Closed modules
+
+Before a skill's code runs, `src/lockdown.ts` empties `bun:ffi`, `bun:sqlite`, `child_process`, `cluster`, `fs`, `module`, `v8`, `vm`, `wasi` and `worker_threads`, and most of `Bun` and `process`. Every route to them (a computed `import`, `require`, `eval`) finds the same empty objects.
+
+This is not a sandbox. Bun refuses to let go of some parts: a computed `import` of `node:sqlite` or of a path, and `Bun.fetch` of a `file:` address, still reach files. Those are stopped by Landlock and the container, described in [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md).

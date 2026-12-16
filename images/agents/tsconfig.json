@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../node_modules/.cache/tsc/images-agents"
+  },
+  "include": ["*.ts"],
+  "references": [
+    {
+      "path": "../../packages/supervisor"
+    },
+    {
+      "path": "../../packages/runner"
+    }
+  ]
+}

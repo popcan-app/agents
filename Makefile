@@ -1,0 +1,51 @@
+BUN ?= bun
+FORMULA_DIR ?= ../formula
+
+PLATFORM ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+TAG ?= popcan-agents:dev
+
+.PHONY: check check-fast install fmt-check lint typecheck test build image it licences fmt formula
+
+check: fmt-check lint typecheck test build formula
+
+check-fast: node_modules
+	bash scripts/check-fast.sh
+
+node_modules: package.json bun.lock $(wildcard packages/*/package.json apps/*/package.json)
+	$(BUN) install --frozen-lockfile
+	@touch node_modules
+
+install: node_modules
+
+fmt-check: node_modules
+	$(BUN) run fmt:check
+
+lint: node_modules
+	$(BUN) run lint
+
+typecheck: node_modules
+	$(BUN) run typecheck
+
+test: node_modules
+	$(BUN) test
+
+build: node_modules
+	$(BUN) run build
+
+image:
+	@df -h . | tail -1
+	docker buildx build --platform $(PLATFORM) --load -f images/agents/Dockerfile -t $(TAG) .
+
+it: node_modules image
+	IMAGE=$(TAG) $(BUN) run it
+
+licences: node_modules
+	$(BUN) run licences
+
+fmt: node_modules
+	$(BUN) run fmt
+
+formula:
+	@if command -v formula >/dev/null 2>&1; then formula check "$(CURDIR)"; \
+	elif [ -f "$(FORMULA_DIR)/cmd/formula/main.go" ]; then mise exec -C "$(FORMULA_DIR)" -- go run ./cmd/formula check "$(CURDIR)"; \
+	else echo "formula: not installed and no checkout at $(FORMULA_DIR); clone popcan-app/formula there or set FORMULA_DIR" >&2; exit 1; fi

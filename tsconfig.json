@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/runner"
+    },
+    {
+      "path": "packages/supervisor"
+    },
+    {
+      "path": "scripts"
+    },
+    {
+      "path": "images/agents"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+[repo]
+name = "agents"
+
+[checks]
+fuzz = false

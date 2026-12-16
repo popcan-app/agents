@@ -1,0 +1,82 @@
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { type Answer, build, Conversation, type Done, frame, runnerBundle } from "@popcan/runner/testing"
+import type { Message, Request } from "@popcan/runner/wire"
+import { CLOSE, DATA, Decoder, encode, MAX_DATA, OPEN } from "../frames"
+
+type Open = { talk: Conversation; ended: (reason: string) => void }
+
+export type Result = { messages: Message[]; done: Done | undefined; reason: string }
+
+let bundle: string | undefined
+
+export function localSupervisor(runner = runnerBundle()): string[] {
+  bundle ??= build(
+    join(import.meta.dir, "../.."),
+    join(mkdtempSync(join(tmpdir(), "supervisor-bundle-")), "supervisor.js"),
+  )
+  return [process.execPath, "--smol", bundle, runner]
+}
+
+export class Client {
+  readonly process: Bun.Subprocess<"pipe", "pipe", "pipe">
+  readonly #sessions = new Map<number, Open>()
+  #next = 0
+
+  constructor(command: string[]) {
+    this.process = Bun.spawn(command, { stdin: "pipe", stdout: "pipe", stderr: "pipe" })
+    void this.#read()
+  }
+
+  raw(bytes: Uint8Array): void {
+    void this.process.stdin.write(bytes)
+    void this.process.stdin.flush()
+  }
+
+  #send(id: number, bytes: Uint8Array): void {
+    for (let at = 0; at < bytes.length; at += MAX_DATA) this.raw(encode(id, DATA, bytes.subarray(at, at + MAX_DATA)))
+  }
+
+  async #read(): Promise<void> {
+    const decoder = new Decoder()
+    for await (const chunk of this.process.stdout) {
+      for (const { session, type, data } of decoder.push(chunk)) {
+        const s = this.#sessions.get(session)
+        if (type === DATA) s?.talk.push(data)
+        if (type !== CLOSE) continue
+        this.#sessions.delete(session)
+        s?.ended(new TextDecoder().decode(data))
+      }
+    }
+    for (const s of this.#sessions.values()) s.ended("link")
+  }
+
+  start(
+    req: Request,
+    answer: Answer = () => ({ value: null }),
+    timeZone = "",
+  ): { id: number; talk: Conversation; result: Promise<Result> } {
+    const id = ++this.#next
+    const talk = new Conversation(answer, (bytes) => this.#send(id, bytes))
+    const { promise, resolve } = Promise.withResolvers<Result>()
+    const ended = (reason: string): void => resolve({ messages: talk.messages, done: talk.done, reason })
+    this.#sessions.set(id, { talk, ended })
+    this.raw(encode(id, OPEN, new TextEncoder().encode(timeZone)))
+    this.#send(id, frame(req))
+    return { id, talk, result: promise }
+  }
+
+  run(req: Request, answer?: Answer, timeZone?: string): Promise<Result> {
+    return this.start(req, answer, timeZone).result
+  }
+
+  kill(id: number): void {
+    this.raw(encode(id, CLOSE))
+  }
+
+  async close(): Promise<number> {
+    await this.process.stdin.end()
+    return this.process.exited
+  }
+}

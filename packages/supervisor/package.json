@@ -1,0 +1,12 @@
+{
+  "name": "@popcan/supervisor",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/main.ts --target=bun --minify-syntax --outfile=dist/supervisor.js"
+  },
+  "devDependencies": {
+    "@popcan/runner": "workspace:*"
+  }
+}

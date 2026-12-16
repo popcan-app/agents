@@ -1,0 +1,29 @@
+{
+  "name": "agents",
+  "private": true,
+  "license": "Apache-2.0",
+  "workspaces": {
+    "packages": [
+      "packages/*"
+    ]
+  },
+  "type": "module",
+  "scripts": {
+    "fmt": "oxfmt",
+    "fmt:check": "oxfmt --check",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "typecheck": "tsc -b",
+    "test": "bun test",
+    "build": "bun run --cwd packages/runner build && bun run --cwd packages/supervisor build",
+    "it": "bun test ./images/agents/image.it.ts",
+    "licences": "bun scripts/licences.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "oxfmt": "0.73.0",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "7.0.2"
+  },
+  "packageManager": "bun@1.4.3"
+}

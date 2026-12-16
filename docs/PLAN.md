@@ -1,0 +1,25 @@
+# Plan
+
+## Goals
+
+- Run Popcan's skills in Bun, apart from the server and, as far as the kernel allows, from each other.
+- Keep every decision in the server; keep this repository small enough to read.
+- Give the same bundle bytes for the same commit, so the server can vendor them.
+
+## Non-goals
+
+- Deciding what a script may do, storing anything, or talking to the network.
+- A sandbox inside one JavaScript realm.
+
+## Phases
+
+1. Runner with protocol 1, supervisor, tests: done.
+2. Image without a shell, Landlock, attacks against it, licence texts: done.
+3. First release from GitHub Actions: open, waits for the GitHub repository.
+4. Skills with packages of their own (`package.json` and `bun.lock` in the workspace): not started; needs a decision on where installs run, since sessions have no network.
+5. Agent CLIs in a container: not started; they need network and a workspace, so a different image or at least a different container.
+
+## Follow-ups
+
+- Run `make it` on a native amd64 machine: the image workflow does it on every push.
+- A limit for `/tmp` per session, if one skill filling it turns out to matter.

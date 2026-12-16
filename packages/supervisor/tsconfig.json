@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../node_modules/.cache/tsc/supervisor"
+  },
+  "include": ["src"],
+  "references": [
+    {
+      "path": "../runner"
+    }
+  ]
+}
