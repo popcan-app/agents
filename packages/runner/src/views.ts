@@ -96,7 +96,7 @@ export class Databases {
 /** A step such as 5m, 2h or 1d in minutes. The server says which steps it takes. */
 function span(what: string, v: unknown): number {
   const [, n, unit] = SPAN.exec(String(v)) ?? []
-  if (n === undefined) throw new TypeError(`${what} is a number and m, h or d, such as "5m"`)
+  if (n === undefined || Number(n) === 0) throw new TypeError(`${what} is a number and m, h or d, such as "5m"`)
   return Number(n) * MINUTES[unit as keyof typeof MINUTES]
 }
 
@@ -105,6 +105,8 @@ function signalsOf(spec: Bag): Bag {
   if (!isBag(on)) throw new TypeError('dependsOn is an object, such as { clock: "5m", weather: true }')
   const other = Object.keys(on).find((k) => k !== "clock" && k !== "weather")
   if (other !== undefined) throw new TypeError(`dependsOn takes clock and weather, not ${other}`)
+  if (on.weather !== undefined && typeof on.weather !== "boolean")
+    throw new TypeError("dependsOn.weather is true or false; the owner picks the place")
   return {
     ...(on.clock === undefined ? {} : { clock: span("dependsOn.clock", on.clock) }),
     ...(on.weather === true ? { weather: true } : {}),

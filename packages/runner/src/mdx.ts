@@ -35,6 +35,9 @@ export class PageError extends Error {
   }
 }
 
+/** Braces around nothing but comments. No comment can be read in two ways, so it ends soon. */
+const COMMENT = /^\{(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*\}/
+
 type Check = (code: string, line: number) => Problem[]
 
 const lines = (s: string): string => "\n".repeat(s.split("\n").length - 1)
@@ -152,7 +155,7 @@ class Page {
         text += src.slice(i, i + 2)
         i += 2
       } else if (c === "{") {
-        const comment = /^\{(?:\s|\/\*[^]*?\*\/)*\}/.exec(src.slice(i))
+        const comment = COMMENT.exec(src.slice(i))
         if (comment) {
           text += lines(comment[0])
           i += comment[0].length

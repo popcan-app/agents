@@ -287,3 +287,26 @@ test("values never become Markdown", () => {
   expect(escaped(-5)).toBe("-5")
   expect(escaped("<b>|`#")).toBe("\\<b\\>\\|\\`\\#")
 })
+
+test.each(['"0m"', '"0d"'])("a step of nothing is refused, not left out: %s", async (clock) => {
+  const src = `import { defineWidget } from "popcan"
+export const now = defineWidget({ sizes: ["s"], dependsOn: { clock: ${clock} }, render: () => null })`
+  expect((await call({ "index.ts": INDEX, "widgets.tsx": src }, { op: "describe" })).done?.err?.text).toContain("5m")
+})
+
+test.each(['"Vienna"', "1", "{}"])("weather is declared, not asked for of a place: %s", async (weather) => {
+  const src = `import { defineWidget } from "popcan"
+export const now = defineWidget({ sizes: ["s"], dependsOn: { weather: ${weather} }, render: () => null })`
+  const text = (await call({ "index.ts": INDEX, "widgets.tsx": src }, { op: "describe" })).done?.err?.text
+  expect(text).toContain("weather is true or false")
+})
+
+const page = (body: string) => `export const page = definePage({ title: "A" })\n\n${body}\n`
+
+test("comments without an end to them are read at once", () => {
+  const at = performance.now()
+  toTsx(page(`{${"/**/".repeat(27)}1}`), () => [])
+  expect(performance.now() - at).toBeLessThan(200)
+  toTsx(page(`{${"/* a * b **/ ".repeat(500)}}`), () => [])
+  expect(performance.now() - at).toBeLessThan(1000)
+})
