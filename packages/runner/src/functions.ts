@@ -1,3 +1,4 @@
+import type { View } from "./views"
 import { failure, type FnSpec } from "./wire"
 
 const SPEC = Symbol("popcan.fn")
@@ -14,6 +15,10 @@ export function fn(spec: Record<string, unknown> | Impl, impl?: Impl): Marked {
 
 function isMarked(v: unknown): v is Marked {
   return typeof v === "function" && SPEC in v
+}
+
+export function isView(v: unknown): boolean {
+  return isMarked(v) && v[SPEC].view !== undefined
 }
 
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : [])
@@ -33,6 +38,7 @@ export function describeModule(exports: Record<string, unknown>): { meta: unknow
       mutates: Boolean(spec.mutates),
       risk: texts(spec.risk),
       timeoutMs: Math.trunc(Number(spec.timeoutMs ?? 0)) || 0,
+      ...(spec.view === undefined ? {} : { view: spec.view as View }),
     })
   }
   return { meta: exports.meta ?? {}, functions }

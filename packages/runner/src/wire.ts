@@ -85,7 +85,10 @@ export type FnSpec = {
   mutates: boolean
   risk: string[]
   timeoutMs: number
+  view?: { kind: "widget" | "wallet"; sizes: string[]; id?: string }
 }
+
+export type Database = { file: string; migrations: string[]; tables: Record<string, Record<string, string>> }
 
 export type Check = { file: string; line: number; kind: string; name: string; args: Record<string, string> }
 
@@ -103,6 +106,7 @@ export type Message =
       value?: unknown
       meta?: unknown
       functions?: FnSpec[]
+      databases?: Database[]
       outcomes?: Outcome[]
       problems?: Problem[]
       checks?: Check[]

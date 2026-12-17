@@ -96,12 +96,22 @@ export function compileProblems(file: string, src: string): Problem[] {
   }
 }
 
+/** What Bun's scan adds to a file with elements, whatever runtime the file names. */
+const REACT = new Set(["react", "react/jsx-runtime", "react/jsx-dev-runtime"])
+const JSX = "/** @jsxRuntime automatic @jsxImportSource popcan */"
+
+/** A file as Bun gets it: elements of a .tsx are made by popcan's own JSX runtime. */
+export function loadable(file: string, src: string): string {
+  return extname(file) === ".tsx" ? JSX + src : src
+}
+
 export function importsOf(file: string, src: string): string[] {
   if (extname(file) === ".json") return []
   try {
     return transpiler(file)
       .scanImports(src)
       .map((i) => i.path)
+      .filter((p) => !(REACT.has(p) && extname(file) === ".tsx" && !/["'`]react/.test(src)))
   } catch {
     throw failure("compile", file)
   }

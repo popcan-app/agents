@@ -8,13 +8,22 @@ Frames on standard input and output: four bytes of length, big endian, then JSON
 
 The server sends one `Request`: the version, the operation, the skill's files, the limits and the names of the host functions. The runner answers with messages and ends with exactly one `done`, unless the script ended its process. `host`, `now`, `rand`, `checkpoint` and `stepBegin` wait for a `Reply`; `log`, `step` and `stepEnd` do not.
 
-| Operation         | Runs the skill's code | `done` carries      |
-| ----------------- | --------------------- | ------------------- |
-| `describe`        | its top level         | `meta`, `functions` |
-| `call`            | yes                   | `value`             |
-| `test`            | yes                   | `outcomes`          |
-| `lint`, `analyze` | no                    | `problems`          |
-| `checks`          | no                    | `checks`            |
+| Operation         | Runs the skill's code | `done` carries                   |
+| ----------------- | --------------------- | -------------------------------- |
+| `describe`        | its top level         | `meta`, `functions`, `databases` |
+| `call`            | yes                   | `value`                          |
+| `test`            | yes                   | `outcomes`                       |
+| `lint`, `analyze` | no                    | `problems`                       |
+| `checks`          | no                    | `checks`                         |
+
+## Views and databases
+
+`describe` and a `call` of a name the entry does not export also load `db`, `wallet`, `widgets` and `widgets/*` (`.ts` or `.tsx`) beside the entry, when the file holds `defineDatabase`, `defineWallet` or `defineWidget` (`src/views.ts`).
+
+- `defineWidget` and `defineWallet` make functions with a `view` in their spec: the kind, the sizes and the id. A call gives `{ config }` and answers a list: `{ size, definition, table? }` for every declared size, or the Wallet items.
+- A `.tsx` file uses `popcan/jsx-runtime`, which knows the components of `popcan/widgets` and the skill's own. The result is plain JSON; an HTML element, words between tags and a part in the wrong place are refused. React does not exist here.
+- `defineDatabase` is reported in `databases`. Its handle calls the host's `db.migrate` before its first statement.
+- `testWidget` calls the host module `fit` (`check`, `problems`), which the server offers in tests; without it the test fails. The module is never given to the skill.
 
 ## What it guarantees
 

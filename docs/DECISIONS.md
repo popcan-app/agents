@@ -41,3 +41,11 @@ Landlock does not cover `prlimit`, `setpriority`, `sched_setaffinity`, `inotify`
 ## 9. Macros, package installs and native addons are off (2026-12-16)
 
 Bun runs `import … with { type: "macro" }` while it parses a file, with every module open. Checking a file must not run it, so macros are a compile error. Installs and addons have no use in a session.
+
+## 10. Views are functions, and elements are data (2026-12-17)
+
+A widget or a Wallet view is a marked function like the others, with a `view` in its spec, so the server approves, versions and calls it the way it does any function. The runner reads the files that declare views beside the entry, because a view that has to be exported by hand is forgotten.
+
+JSX is only a notation: `popcan/jsx-runtime` turns elements into the widget's JSON and refuses HTML. The components hold no look and no text measures. Those belong to Popcan's kit, which is not under this repository's licence, so the server lends `testWidget` its measuring function for a test run.
+
+Bun's import scan names React for every file with elements, whatever runtime the file asks for. Those names are dropped when the source does not write them itself.

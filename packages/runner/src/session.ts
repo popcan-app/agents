@@ -1,14 +1,16 @@
-import { dirname, join, sep } from "node:path"
-import { compileFailure, compileProblems, importsOf, problemsFrom, sdkNames } from "./compile"
+import { dirname, extname, join, posix, sep } from "node:path"
+import { compileFailure, compileProblems, importsOf, loadable, problemsFrom, sdkNames } from "./compile"
 import { expect, test, tests } from "./expect"
-import { describeModule, fn, invoke } from "./functions"
+import { describeModule, fn, invoke, isView } from "./functions"
 import { lockdown } from "./lockdown"
 import { mkdirSync, writeFileSync } from "./natives"
 import { cleanPath, resolveEntry, resolveImport } from "./paths"
 import { s } from "./schema"
+import { components, Databases, declaresViews, jsxRuntime, views, widgetTester } from "./views"
 import { type Channel, clip, Failure, failure, type Message, type Outcome, type Request, type WireError } from "./wire"
 
-const SDK = new Set(["popcan", "popcan/test"])
+const SDK = new Set(["popcan", "popcan/test", "popcan/widgets", "popcan/jsx-runtime", "popcan/jsx-dev-runtime"])
+const FIT = "fit"
 const DEVICE_GLOBALS = ["withApp", "switchTo", "atomic"]
 const MAX_NAME = 200
 const MAX_CHECK_NAME = 80
@@ -23,6 +25,8 @@ export class Session {
   readonly #wire: Channel
   readonly #req: Request
   readonly #root: string
+  #views: string[] = []
+  #databases = new Databases(() => undefined)
   #calls = 0
   #lines = 0
 
@@ -36,19 +40,42 @@ export class Session {
     const entry = this.#prepare()
     this.#clock()
     await this.#install()
-    const exports = (await import(join(this.#root, entry)).catch((e: unknown) => {
-      throw e instanceof AggregateError || (e as Error)?.name === "BuildMessage"
-        ? compileFailure(entry, problemsFrom(entry, e))
-        : e
-    })) as Exports
+    const exports = await this.#load(entry)
+    const name = this.#req.fn ?? ""
     switch (this.#req.op) {
-      case "describe":
-        return this.#json(describeModule(exports)) as Done
-      case "call":
-        return { value: this.#json(await invoke(exports, this.#req.fn ?? "", this.#req.params ?? "")) }
+      case "describe": {
+        const all = await this.#withViews(exports)
+        return this.#json({ ...describeModule(all), databases: this.#databases.all }) as Done
+      }
+      case "call": {
+        const all = Object.hasOwn(exports, name) ? exports : await this.#withViews(exports)
+        return { value: this.#json(await invoke(all, name, this.#req.params ?? "")) }
+      }
       default:
         return { outcomes: await this.#tests() }
     }
+  }
+
+  async #load(file: string): Promise<Exports> {
+    return (await import(join(this.#root, file)).catch((e: unknown) => {
+      throw e instanceof AggregateError || (e as Error)?.name === "BuildMessage"
+        ? compileFailure(file, problemsFrom(file, e))
+        : e
+    })) as Exports
+  }
+
+  /** The exports of the entry with the views of the files beside it. */
+  async #withViews(exports: Exports): Promise<Exports> {
+    const out: Exports = { ...exports }
+    for (const file of this.#views) {
+      for (const [name, v] of Object.entries(await this.#load(file))) {
+        const as = name === "default" ? posix.basename(file, extname(file)).replaceAll(/\W/g, "_") : name
+        if (!isView(v) || out[as] === v) continue
+        if (Object.hasOwn(out, as)) throw failure("script", `two exports are named ${clip(as, MAX_NAME)}`)
+        out[as] = v
+      }
+    }
+    return out
   }
 
   #prepare(): string {
@@ -62,6 +89,13 @@ export class Session {
     const has = (name: string): boolean => Object.hasOwn(files, name)
     const entry = resolveEntry(this.#req.entry ?? "", has)
     const seen = new Set([entry])
+    if (this.#req.op !== "test") {
+      const dir = dirname(entry) === "." ? "" : `${dirname(entry)}/`
+      this.#views = names
+        .filter((n) => n !== entry && n.startsWith(dir) && declaresViews(n.slice(dir.length), files[n] ?? ""))
+        .toSorted()
+      for (const name of this.#views) seen.add(name)
+    }
     for (const name of seen) {
       const src = files[name] ?? ""
       const problems = compileProblems(name, src)
@@ -70,7 +104,7 @@ export class Session {
         if (!SDK.has(spec)) seen.add(resolveImport(spec, name, has))
       }
     }
-    for (const name of seen) this.#write(name, files[name] ?? "")
+    for (const name of seen) this.#write(name, loadable(name, files[name] ?? ""))
     return entry
   }
 
@@ -98,7 +132,17 @@ export class Session {
     const checkpoint = (name: unknown, opts?: unknown): unknown => this.#checkpoint(name, opts, false)
     checkpoint.soft = (name: unknown, opts?: unknown): unknown => this.#checkpoint(name, opts, true)
     const globals: Exports = { step: this.#stepper(), checkpoint, assert: this.#assert.bind(this) }
-    const modules = await this.#modules()
+    const { [FIT]: fit, ...modules } = await this.#modules()
+    this.#databases = new Databases(() => modules.db as never)
+    Object.assign(
+      sdk,
+      views(() => modules.db),
+      components,
+      {
+        defineDatabase: this.#databases.define,
+        testWidget: widgetTester(() => fit),
+      },
+    )
     for (const key of DEVICE_GLOBALS) {
       const f = modules.devices?.[key]
       if (f !== undefined) globals[key] = f
@@ -111,7 +155,10 @@ export class Session {
     Bun.plugin({
       name: "popcan",
       setup(build) {
-        for (const name of SDK) build.module(name, () => ({ loader: "object", exports: { ...sdk, default: sdk } }))
+        for (const name of SDK) {
+          const exports = name.startsWith("popcan/jsx-") ? jsxRuntime : { ...sdk, default: sdk }
+          build.module(name, () => ({ loader: "object", exports }))
+        }
       },
     })
     lockdown((level, args) => this.#log(level, args))
