@@ -49,3 +49,11 @@ A widget or a Wallet view is a marked function like the others, with a `view` in
 JSX is only a notation: `popcan/jsx-runtime` turns elements into the widget's JSON and refuses HTML. The components hold no look and no text measures. Those belong to Popcan's kit, which is not under this repository's licence, so the server lends `testWidget` its measuring function for a test run.
 
 Bun's import scan names React for every file with elements, whatever runtime the file asks for. Those names are dropped when the source does not write them itself.
+
+## 11. A page is MDX read by a small compiler of our own (2026-12-17)
+
+Popcan's pages are Markdown with a few parts and values, written by an agent. `src/mdx.ts` turns such a file into a module with elements, and from there it is checked, analyzed and run like a `.tsx` file. The result is data, as for widgets.
+
+The MDX compiler and its Markdown parser are about sixty packages that make HTML elements, which is what a page must not have. Ours finds where an expression ends with the parser the runner already has, and leaves the Markdown itself to the panel. It keeps every line in its place, so problems and checkpoints name the author's line.
+
+Code goes only at the top of a file. Exports between paragraphs are text: nobody needs them, and a rule without exceptions is easier to write for.

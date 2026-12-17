@@ -85,7 +85,16 @@ export type FnSpec = {
   mutates: boolean
   risk: string[]
   timeoutMs: number
-  view?: { kind: "widget" | "wallet"; sizes: string[]; id?: string }
+  view?: {
+    kind: "widget" | "wallet" | "page"
+    sizes: string[]
+    id?: string
+    /** Steps in minutes, and whether render gets the weather. */
+    clock?: number
+    weather?: boolean
+    ttl?: number
+    config?: Record<string, unknown>
+  }
 }
 
 export type Database = { file: string; migrations: string[]; tables: Record<string, Record<string, string>> }

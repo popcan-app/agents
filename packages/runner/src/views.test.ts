@@ -44,7 +44,7 @@ test("describe finds the views beside the entry and the databases", async () => 
   const { done } = await call(files, { op: "describe" })
   expect(done?.err).toBeUndefined()
   expect(done?.functions?.map((f) => [f.name, f.needs, f.view])).toEqual([
-    ["orders", ["db", "widgets", "db:read:travel"], { kind: "widget", sizes: ["s", "l"] }],
+    ["orders", ["db", "widgets", "db:read:travel"], { kind: "widget", sizes: ["s", "l"], config: { top: 2 } }],
     ["sync", [], undefined],
   ])
   expect(done?.databases).toEqual([

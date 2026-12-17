@@ -3,13 +3,16 @@ import type { Database, FnSpec } from "./wire"
 
 const NODE = Symbol("popcan.node")
 const SIZES = ["s", "m", "l", "w"]
-const VIEW_FILE = /^(db|wallet|widgets)\.(ts|tsx)$|^widgets\/[^/]+\.(ts|tsx)$/
-const DECLARES = /\bdefine(Widget|Wallet|Database)\b/
+const VIEW_FILE = /^(db|wallet|widgets)\.(ts|tsx)$|^widgets\/[^/]+\.(ts|tsx)$|^pages\/[^/]+\.(mdx|ts|tsx)$/
+const DECLARES = /\bdefine(Widget|Wallet|Database|Page)\b/
 const MAX_DEPTH = 50
+const SPAN = /^(\d{1,4})(m|h|d)$/
+const MINUTES = { m: 1, h: 60, d: 1440 }
 
-type Bag = Record<string, unknown>
-type Render = (input: { db: unknown; size?: string; config: Bag }) => unknown
-type Node = { [NODE]: string; props: Bag; children: unknown }
+export type Bag = Record<string, unknown>
+type Signals = { clock?: unknown; weather?: unknown }
+type Render = (input: { db: unknown; size?: string; config: Bag } & Signals) => unknown
+export type Node = { [NODE]: string; props: Bag; children: unknown }
 
 export type View = NonNullable<FnSpec["view"]>
 
@@ -21,11 +24,11 @@ type DatabaseHost = {
   table: (file: string, name: string, spec: unknown) => unknown
 }
 
-const isBag = (v: unknown): v is Bag => typeof v === "object" && v !== null && !Array.isArray(v)
+export const isBag = (v: unknown): v is Bag => typeof v === "object" && v !== null && !Array.isArray(v)
 
 /** Whether a file beside the entry declares views or a database, so it is read although nothing imports it. */
 export function declaresViews(name: string, src: string): boolean {
-  return VIEW_FILE.test(name) && DECLARES.test(src)
+  return VIEW_FILE.test(name) && (name.endsWith(".mdx") || DECLARES.test(src))
 }
 
 export class Databases {
@@ -90,23 +93,49 @@ export class Databases {
   }
 }
 
-function viewOf(what: string, spec: unknown): { spec: Bag; render: Render } {
+/** A step such as 5m, 2h or 1d in minutes. The server says which steps it takes. */
+function span(what: string, v: unknown): number {
+  const [, n, unit] = SPAN.exec(String(v)) ?? []
+  if (n === undefined) throw new TypeError(`${what} is a number and m, h or d, such as "5m"`)
+  return Number(n) * MINUTES[unit as keyof typeof MINUTES]
+}
+
+function signalsOf(spec: Bag): Bag {
+  const on = spec.dependsOn ?? {}
+  if (!isBag(on)) throw new TypeError('dependsOn is an object, such as { clock: "5m", weather: true }')
+  const other = Object.keys(on).find((k) => k !== "clock" && k !== "weather")
+  if (other !== undefined) throw new TypeError(`dependsOn takes clock and weather, not ${other}`)
+  return {
+    ...(on.clock === undefined ? {} : { clock: span("dependsOn.clock", on.clock) }),
+    ...(on.weather === true ? { weather: true } : {}),
+    ...(spec.ttl === undefined ? {} : { ttl: span("ttl", spec.ttl) }),
+  }
+}
+
+export const signals = (params: unknown): Signals => {
+  const { clock, weather } = params as Signals
+  return { ...(clock === undefined ? {} : { clock }), ...(weather === undefined ? {} : { weather }) }
+}
+
+export function viewOf(what: string, spec: unknown): { spec: Bag; render: Render } {
   if (!isBag(spec) || typeof spec.render !== "function") throw new TypeError(`${what} needs { render }`)
   if (spec.config !== undefined && !isBag(spec.config)) throw new TypeError(`${what}: config must be an object`)
   return { spec, render: spec.render as Render }
 }
 
-function declared(spec: Bag, kind: View["kind"], sizes: string[]): Bag {
+const needOf = { widget: "widgets", page: "widgets", wallet: "wallet" }
+
+export function declared(spec: Bag, kind: View["kind"], sizes: string[]): Bag {
   const reads = Array.isArray(spec.reads) ? spec.reads.map(String) : []
   const id = typeof spec.id === "string" ? { id: spec.id } : {}
   return {
     why: typeof spec.why === "string" ? spec.why : "",
-    needs: ["db", kind === "widget" ? "widgets" : "wallet", ...reads.map((m) => `db:read:${m}`)],
-    view: { kind, sizes, ...id },
+    needs: ["db", needOf[kind], ...reads.map((m) => `db:read:${m}`)],
+    view: { kind, sizes, ...id, ...signalsOf(spec), ...(spec.config === undefined ? {} : { config: spec.config }) },
   }
 }
 
-const configOf = (spec: Bag, given: unknown): Bag => ({
+export const configOf = (spec: Bag, given: unknown): Bag => ({
   ...(spec.config as Bag | undefined),
   ...(isBag(given) ? given : undefined),
 })
@@ -121,7 +150,7 @@ export function views(db: () => unknown): { defineWidget: unknown; defineWallet:
       const config = configOf(spec, (params as Bag).config)
       const out: unknown[] = []
       for (const size of sizes) {
-        const shown = await render({ db: spec.db ?? db(), size, config })
+        const shown = await render({ db: spec.db ?? db(), size, config, ...signals(params) })
         out.push({ size, ...widgetOf(shown) })
       }
       return out
@@ -130,7 +159,8 @@ export function views(db: () => unknown): { defineWidget: unknown; defineWallet:
   const defineWallet = (input: unknown): unknown => {
     const { spec, render } = viewOf("defineWallet", input)
     return fn(declared(spec, "wallet", []), async (params) => {
-      const items = await render({ db: spec.db ?? db(), config: configOf(spec, (params as Bag).config) })
+      const config = configOf(spec, (params as Bag).config)
+      const items = await render({ db: spec.db ?? db(), config, ...signals(params) })
       if (!Array.isArray(items)) throw new TypeError("render of defineWallet must return a list of items")
       return items
     })
@@ -140,7 +170,9 @@ export function views(db: () => unknown): { defineWidget: unknown; defineWallet:
 
 function element(type: unknown, props: Bag): unknown {
   if (typeof type === "string")
-    throw new TypeError(`<${type}> is HTML; a widget is made of <Widget>, <Face> and the blocks of popcan/widgets`)
+    throw new TypeError(
+      `<${type}> is HTML; a widget is made of <Widget>, <Face> and the blocks of popcan/widgets, a page of popcan/pages`,
+    )
   if (typeof type !== "function") throw new TypeError("an element is neither a component nor a part of a widget")
   return (type as (p: Bag) => unknown)(props)
 }
@@ -152,7 +184,7 @@ export const jsxRuntime = {
   jsxDEV: (type: unknown, props: unknown): unknown => element(type, (props ?? {}) as Bag),
 }
 
-const part =
+export const part =
   (kind: string) =>
   ({ children, ...props }: Bag): Node => ({ [NODE]: kind, props, children })
 
@@ -171,9 +203,11 @@ const BLOCKS: Record<string, string> = {
 
 const PARTS = ["Widget", "Face", "Picture", "Code", "Row", "Button", "Size"]
 
+export const kindOf = (n: Node): string => n[NODE]
+
 export const components: Bag = Object.fromEntries([...PARTS, ...Object.keys(BLOCKS)].map((name) => [name, part(name)]))
 
-const isPart = (v: unknown): v is Node => typeof v === "object" && v !== null && NODE in v
+export const isPart = (v: unknown): v is Node => typeof v === "object" && v !== null && NODE in v
 
 function flat(v: unknown, where: string, out: Node[] = [], depth = 0): Node[] {
   if (depth > MAX_DEPTH) throw new TypeError(`${where} is nested too deeply`)
@@ -184,12 +218,12 @@ function flat(v: unknown, where: string, out: Node[] = [], depth = 0): Node[] {
   return out
 }
 
-function leaf(n: Node): Bag {
+export function leaf(n: Node): Bag {
   flat(n.children, `<${n[NODE]}>`).forEach((c) => misplaced(c, n))
   return n.props
 }
 
-function misplaced(child: Node, parent: Node): never {
+export function misplaced(child: Node, parent: Node): never {
   throw new TypeError(`<${child[NODE]}> does not go into <${parent[NODE]}>`)
 }
 

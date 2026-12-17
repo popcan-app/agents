@@ -1,6 +1,6 @@
 import { Parser } from "acorn"
 import { tsPlugin } from "@sveltejs/acorn-typescript"
-import { compileFailure, compileProblems } from "./compile"
+import { codeOf, compileFailure, compileProblems, hasElements } from "./compile"
 import { cleanPath } from "./paths"
 import { failure, type Limits } from "./wire"
 
@@ -14,7 +14,7 @@ export type Node = {
 
 export type File = { name: string; src: string; program: Node }
 
-const SOURCE = /\.(ts|tsx|js|mjs|cjs)$/
+const SOURCE = /\.(ts|tsx|js|mjs|cjs|mdx)$/
 const TEST = /\.test\.(ts|tsx|js)$/
 const EXPRESSIONS = new Set([
   "TSAsExpression",
@@ -70,13 +70,14 @@ export function parseFiles(files: Record<string, string>, limits: Limits): Map<s
     if (!SOURCE.test(name) || TEST.test(name) || !lintable(name, src, limits)) continue
     const problems = compileProblems(name, src)
     if (problems.length > 0) throw compileFailure(name, problems)
-    out.set(name, { name, src, program: parse(name, src) })
+    const code = codeOf(name, src)
+    out.set(name, { name, src: code, program: parse(name, code) })
   }
   return out
 }
 
 function parse(name: string, src: string): Node {
-  const parser = name.endsWith(".tsx") ? TypeScriptJSX : TypeScript
+  const parser = hasElements(name) ? TypeScriptJSX : TypeScript
   try {
     return parser.parse(src, {
       ecmaVersion: "latest",

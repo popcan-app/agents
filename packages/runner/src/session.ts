@@ -1,15 +1,17 @@
 import { dirname, extname, join, posix, sep } from "node:path"
-import { compileFailure, compileProblems, importsOf, loadable, problemsFrom, sdkNames } from "./compile"
+import { compileFailure, compileProblems, importsOf, loadable, problemsFrom, sdkNames, writtenAs } from "./compile"
 import { expect, test, tests } from "./expect"
 import { describeModule, fn, invoke, isView } from "./functions"
 import { lockdown } from "./lockdown"
 import { mkdirSync, writeFileSync } from "./natives"
+import { pageParts, pages, pageTester } from "./pages"
 import { cleanPath, resolveEntry, resolveImport } from "./paths"
 import { s } from "./schema"
 import { components, Databases, declaresViews, jsxRuntime, views, widgetTester } from "./views"
 import { type Channel, clip, Failure, failure, type Message, type Outcome, type Request, type WireError } from "./wire"
 
-const SDK = new Set(["popcan", "popcan/test", "popcan/widgets", "popcan/jsx-runtime", "popcan/jsx-dev-runtime"])
+const PAGES = "popcan/pages"
+const SDK = new Set(["popcan", "popcan/test", "popcan/widgets", PAGES, "popcan/jsx-runtime", "popcan/jsx-dev-runtime"])
 const FIT = "fit"
 const DEVICE_GLOBALS = ["withApp", "switchTo", "atomic"]
 const MAX_NAME = 200
@@ -57,7 +59,7 @@ export class Session {
   }
 
   async #load(file: string): Promise<Exports> {
-    return (await import(join(this.#root, file)).catch((e: unknown) => {
+    return (await import(join(this.#root, writtenAs(file))).catch((e: unknown) => {
       throw e instanceof AggregateError || (e as Error)?.name === "BuildMessage"
         ? compileFailure(file, problemsFrom(file, e))
         : e
@@ -69,7 +71,8 @@ export class Session {
     const out: Exports = { ...exports }
     for (const file of this.#views) {
       for (const [name, v] of Object.entries(await this.#load(file))) {
-        const as = name === "default" ? posix.basename(file, extname(file)).replaceAll(/\W/g, "_") : name
+        const base = posix.basename(file, extname(file)).replaceAll(/\W/g, "_")
+        const as = name !== "default" ? name : extname(file) === ".mdx" ? `page_${base}` : base
         if (!isView(v) || out[as] === v) continue
         if (Object.hasOwn(out, as)) throw failure("script", `two exports are named ${clip(as, MAX_NAME)}`)
         out[as] = v
@@ -104,7 +107,7 @@ export class Session {
         if (!SDK.has(spec)) seen.add(resolveImport(spec, name, has))
       }
     }
-    for (const name of seen) this.#write(name, loadable(name, files[name] ?? ""))
+    for (const name of seen) this.#write(writtenAs(name), loadable(name, files[name] ?? ""))
     return entry
   }
 
@@ -137,8 +140,10 @@ export class Session {
     Object.assign(
       sdk,
       views(() => modules.db),
+      pages(() => modules.db),
       components,
       {
+        testPage: pageTester(() => fit),
         defineDatabase: this.#databases.define,
         testWidget: widgetTester(() => fit),
       },
@@ -156,7 +161,8 @@ export class Session {
       name: "popcan",
       setup(build) {
         for (const name of SDK) {
-          const exports = name.startsWith("popcan/jsx-") ? jsxRuntime : { ...sdk, default: sdk }
+          const all = name === PAGES ? { ...sdk, ...pageParts(components) } : sdk
+          const exports = name.startsWith("popcan/jsx-") ? jsxRuntime : { ...all, default: all }
           build.module(name, () => ({ loader: "object", exports }))
         }
       },
@@ -217,7 +223,8 @@ export class Session {
     const root = this.#root + sep
     for (const row of (new Error("where").stack ?? "").split("\n")) {
       const at = row.indexOf(root)
-      const [, file, line] = at < 0 ? [] : (/^(.+?):(\d+):\d+\)?$/.exec(row.slice(at + root.length)) ?? [])
+      const [, path, line] = at < 0 ? [] : (/^(.+?):(\d+):\d+\)?$/.exec(row.slice(at + root.length)) ?? [])
+      const file = path?.replace(/\.mdx\.tsx$/, ".mdx")
       if (file !== undefined && Object.hasOwn(this.#req.files, file)) return { file, line: Number(line) }
     }
     return { file: "", line: 0 }
