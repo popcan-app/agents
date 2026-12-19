@@ -59,30 +59,64 @@ function duplicateKeys(file: string, object: Node): Problem[] {
   return out
 }
 
+const DB = /^db$|Db$|_db$/
+
+/** The functions a file names at its top, so a render given by name is checked too, and the names it binds itself. */
+function bindings(program: Node, budget: Budget): { functions: Map<string, Node>; names: Set<string> } {
+  const functions = new Map<string, Node>()
+  const names = new Set<string>()
+  walk(program, budget, (n) => {
+    const id = n.type === "FunctionDeclaration" || n.type === "VariableDeclarator" ? nameOf(n.id) : undefined
+    if (id !== undefined) names.add(id)
+    if (n.type === "FunctionDeclaration" && id !== undefined) functions.set(id, n)
+    const init = unwrap(n.init)
+    if (n.type === "VariableDeclarator" && id !== undefined && isFunction(init) && init) functions.set(id, init)
+    if (n.type === "ImportSpecifier" || n.type === "ImportDefaultSpecifier") {
+      const local = nameOf(n.local)
+      if (local !== undefined) names.add(local)
+    }
+    return true
+  })
+  return { functions, names }
+}
+
+const writer = (object: Node): boolean => {
+  const own = nameOf(object) ?? member(object)?.property
+  return own !== undefined && DB.test(own)
+}
+
 /** What a render or a page's load reaches that is not reading: fetch, http and writes. */
-function impure(file: string, program: unknown, budget: Budget): Problem[] {
+function impure(file: string, program: Node, budget: Budget): Problem[] {
   const out: Problem[] = []
-  const check = (body: Node): void =>
+  const { functions, names } = bindings(program, budget)
+  const checked = new Set<Node>()
+  const check = (body: Node): void => {
+    if (checked.has(body)) return
+    checked.add(body)
     walk(body, budget, (n) => {
       const callee = calleeOf(n)
       if (n.type !== "CallExpression" || !callee) return true
       const name = nameOf(callee)
       const m = member(callee)
       const at = { file, ...position(n) }
-      if (name === "fetch" || (m && nameOf(m.object) === "http"))
+      if ((name === "fetch" && !names.has("fetch")) || (m && nameOf(m.object) === "http"))
         out.push({ ...at, severity: "error", message: "a render only reads; fetch in a source and use its data" })
-      else if (m && !m.literal && WRITES.has(m.property) && nameOf(m.object) !== undefined)
+      else if (m && !m.literal && WRITES.has(m.property) && writer(m.object))
         out.push({ ...at, severity: "warning", message: "a render only reads; write in an action" })
       return true
     })
+  }
   walk(program, budget, (n) => {
     const callee = calleeOf(n)
     const spec = unwrap(nodes(n.arguments)[0])
     if (n.type !== "CallExpression" || !VIEWS.has(nameOf(callee) ?? "") || spec?.type !== "ObjectExpression")
       return true
     for (const p of nodes(spec.properties)) {
-      const fn = unwrap(p.type === "Property" ? p.value : undefined)
-      if (PURE.has(keyOf(p) ?? "") && (isFunction(fn) || p.method === true)) check(fn ?? p)
+      if (!PURE.has(keyOf(p) ?? "")) continue
+      const value = unwrap(p.type === "Property" ? p.value : undefined)
+      const fn = isFunction(value) ? value : functions.get(nameOf(value) ?? "")
+      if (fn) check(fn)
+      else if (p.method === true) check(p)
     }
     return true
   })
@@ -138,7 +172,7 @@ export function lint(files: Record<string, string>, limits: Limits, layout?: str
         if (n.type === "ObjectExpression") out.push(...duplicateKeys(name, n))
         return true
       })
-      out.push(...impure(name, program, budget))
+      if (program) out.push(...impure(name, program, budget))
       if (layout === "module" && program && !/(^|\/|\.)test\.\w+$/.test(name))
         out.push(...houseStyle(name, codeOf(name, src), program, budget))
     } catch {

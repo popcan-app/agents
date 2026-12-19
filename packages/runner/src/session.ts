@@ -2,7 +2,7 @@ import { dirname, extname, join, posix, sep } from "node:path"
 import { compileFailure, compileProblems, importsOf, loadable, problemsFrom, sdkNames, writtenAs } from "./compile"
 import { expect, test, tests } from "./expect"
 import { describeModule, exportName, fn, invoke, isView, isWork, nameAll, specOf } from "./functions"
-import { hooks, locate, type Params, pure } from "./hooks"
+import { hooks, locate, onlyViews, type Params, pure } from "./hooks"
 import { lockdown } from "./lockdown"
 import { mkdirSync, writeFileSync } from "./natives"
 import { pageComponents, pageParts, pages, pageTester } from "./pages"
@@ -57,6 +57,7 @@ export class Session {
       }
       case "call": {
         const all = Object.hasOwn(exports, name) && !this.#module ? this.#placed(exports) : await this.#all(exports)
+        if (Object.hasOwn(all, name) && isView(all[name])) onlyViews()
         return { value: this.#json(await invoke(all, name, this.#req.params ?? "")) }
       }
       default:
@@ -92,7 +93,9 @@ export class Session {
     for (const v of Object.values(all)) {
       const view = specOf(v)?.view as { kind?: string; name?: string; params?: Params } | undefined
       if (view?.kind !== "page") continue
-      named.set(view.name ?? (exportName(v) ?? "").replace(/^page_/, ""), view.params)
+      const route = view.name ?? (exportName(v) ?? "").replace(/^page_/, "")
+      if (named.has(route)) throw failure("script", `two pages are named ${clip(route, MAX_NAME)}`)
+      named.set(route, view.params)
     }
     locate(this.#req.slug, named)
     return all
@@ -137,7 +140,9 @@ export class Session {
     if (this.#req.op !== "test" || this.#index !== undefined) {
       const dir = dirname(entry) === "." ? "" : `${dirname(entry)}/`
       this.#views = names
-        .filter((n) => n !== entry && n.startsWith(dir) && declaresViews(n.slice(dir.length), files[n] ?? ""))
+        .filter(
+          (n) => n !== entry && n.startsWith(dir) && declaresViews(n.slice(dir.length), files[n] ?? "", this.#module),
+        )
         .toSorted()
       for (const name of this.#views) seen.add(name)
     }

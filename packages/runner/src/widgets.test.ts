@@ -41,8 +41,8 @@ export default defineWidget({
     const [open, setOpen] = useState("open", false)
     return (
       <Face layout="scene" big={data ? \`\${data.temp}°\` : String(n)} note={stale ? "earlier" : undefined}
-        picture={size === "m" ? <Figure kind="curve" values={[1, 2]} /> : { icon: "ms:document_scanner" }}
-        onTap={openPage("scan", { mode: "document" })}>
+        picture={size === "m" ? <Figure kind="curve" label="Next" values={[1, 2]} /> : { icon: "ms:document_scanner" }}>
+        <Button label="Scan" action={openPage("scan", { mode: "document" })} />
         <Row title="Saved" action={save} />
         <Button label={open ? "Close" : "Open"} action={setOpen(!open)} />
         <Button label="Add" action={useAction(save)} />
@@ -83,7 +83,11 @@ test("describe reports the widget, its page, sources and actions of a module", a
   })
   expect(fns.forecast?.needs).toEqual(["db", "net"])
   expect(fns.forecast?.mutates).toBe(false)
-  expect([fns.save?.action, fns.save?.mutates, fns.save?.needs]).toEqual([{ pays: false, hosts: [] }, true, ["db"]])
+  expect([fns.save?.action, fns.save?.mutates, fns.save?.needs]).toEqual([
+    { pays: false, hosts: ["api.example.com"] },
+    true,
+    ["db", "net"],
+  ])
   expect(fns.scan?.view).toEqual({ kind: "page", sizes: [], name: "scan", params: { mode: ["document", "qr"] } })
   expect(fns.widget?.view).toEqual({ kind: "widget", sizes: ["s", "m"] })
   expect(done?.databases?.[0]?.migrations).toHaveLength(1)
@@ -100,14 +104,14 @@ test("a widget reads its sources, rows and state, and its taps become refs and l
     big: "7°",
     note: "earlier",
     picture: { kind: "icon", icon: "ms:document_scanner" },
-    action: "open:page:scan-docs/scan?mode=document",
     rows: [{ title: "Saved", action: "scan-docs#save" }],
     buttons: [
+      { label: "Scan", action: "open:page:scan-docs/scan?mode=document" },
       { label: "Close", action: "state:open=false" },
       { label: "Add", action: "scan-docs#save" },
     ],
   })
-  expect(m?.definition.face.picture).toEqual({ kind: "figure", figure: "curve", values: [1, 2] })
+  expect(m?.definition.face.picture).toEqual({ kind: "figure", figure: "curve", label: "Next", values: [1, 2] })
   expect(hosts(messages).map((x) => x.kind === "host" && `${x.module}.${x.fn}`)).toEqual([
     "db.migrate",
     "db.query",
@@ -119,7 +123,7 @@ test("a widget without source data still draws", async () => {
   const { done } = await run({ "index.tsx": INDEX }, { fn: "widget" })
   const [s] = (done?.value ?? []) as { definition: { face: { big: string; buttons: { action: string }[] } } }[]
   expect(s?.definition.face.big).toBe("3")
-  expect(s?.definition.face.buttons[0]?.action).toBe("state:open=true")
+  expect(s?.definition.face.buttons[1]?.action).toBe("state:open=true")
 })
 
 test("a source fetches through the host and answers its data", async () => {
@@ -170,8 +174,8 @@ export default definePage({ title: "Keep", render: () => <Capture mode="photo" o
   const main = INDEX.replace('openPage("scan", { mode: "document" })', 'openPage("keep")')
   const files = { "index.tsx": main, "pages/keep.tsx": page }
   const { done } = await run(files, { fn: "widget" })
-  const [s] = (done?.value ?? []) as { definition: { face: { action: string } } }[]
-  expect(s?.definition.face.action).toBe("open:page:scan-docs/keep")
+  const [s] = (done?.value ?? []) as { definition: { face: { buttons: { action: string }[] } } }[]
+  expect(s?.definition.face.buttons[0]?.action).toBe("open:page:scan-docs/keep")
   expect((await run(files, { fn: "store" })).done?.value).toBe("kept")
   const described = await run(files, { op: "describe" })
   expect(described.done?.functions?.map((f) => f.name)).toEqual(["forecast", "keep", "save", "scan", "store", "widget"])
@@ -247,20 +251,31 @@ export const big = source({ every: "daily" }, () => "x".repeat(300 << 10))`
 })
 
 const draws: [string, string, RegExp | null][] = [
-  ["a drawing", '[{ d: "M0 0L256 256Z", tone: "ink" }]', null],
-  ["a raw colour", '[{ d: "M0 0", tone: "#ff0000" }]', /colours come from the palette/],
-  ["seventeen paths", 'Array.from({ length: 17 }, () => ({ d: "M0 0" }))', /1 to 16 paths/],
-  ["too much path data", '[{ d: "M0 0 ".repeat(1100) }]', /at most 4096 bytes/],
+  ["a drawing", '[{ d: "M0 0L256 256Z", fill: "ink" }, { d: "M1e1 2", stroke: "accent", width: 4 }]', null],
+  ["a raw colour", '[{ d: "M0 0", fill: "#ff0000" }]', /colours come from the palette/],
+  ["a raw stroke", '[{ d: "M0 0", stroke: "red" }]', /colours come from the palette/],
+  ["a stroke too wide", '[{ d: "M0 0", stroke: "ink", width: 40 }]', /width is 0.5 to 32/],
+  ["the old paths prop", 'undefined} paths={[{ d: "M0 0" }]', /takes shapes and label, not paths/],
+  ["seventeen shapes", 'Array.from({ length: 17 }, () => ({ d: "M0 0" }))', /1 to 16 shapes/],
+  ["too much path data", '[{ d: "M0 0 ".repeat(1100) }]', /at most 4096 characters/],
   ["markup in a path", '[{ d: "<script>" }]', /path commands/],
+  ["a path that does not start with a move", '[{ d: "L0 0" }]', /path commands/],
 ]
 
-test.each(draws)("<Draw> with %s", async (_, paths, why) => {
+test.each(draws)("<Draw> with %s", async (_, shapes, why) => {
   const src = `import { defineWidget, Widget, Face, Draw } from "popcan/widgets"
-export default defineWidget({ sizes: ["s"], render: () => <Widget title="A"><Face><Draw paths={${paths}} /></Face></Widget> })`
+export default defineWidget({ sizes: ["s"], render: () => <Widget title="A"><Face><Draw label="Mark" shapes={${shapes}} /></Face></Widget> })`
   const { done } = await run({ "index.tsx": src }, { fn: "widget" })
   if (why === null)
     expect(((done?.value ?? []) as { definition: { face: unknown } }[])[0]?.definition.face).toEqual({
-      picture: { kind: "draw", paths: [{ d: "M0 0L256 256Z", tone: "ink" }] },
+      picture: {
+        kind: "draw",
+        label: "Mark",
+        shapes: [
+          { d: "M0 0L256 256Z", fill: "ink" },
+          { d: "M1e1 2", stroke: "accent", width: 4 },
+        ],
+      },
     })
   else expect(done?.err?.text).toMatch(why)
 })
@@ -276,11 +291,142 @@ test("draws the forecast", async () => {
   expect(done?.outcomes?.map((o) => [o.ok, o.error])).toEqual([[true, undefined]])
 })
 
-test("a skill without a layout keeps its default export and needs no slug", async () => {
-  const src = INDEX.replace('onTap={openPage("scan", { mode: "document" })}', "")
+test("a skill without a slug keeps its default export and its props as before", async () => {
+  const src = INDEX.replace('<Button label="Scan" action={openPage("scan", { mode: "document" })} />', "").replace(
+    '<Button label="Add" action={useAction(save)} />',
+    "",
+  )
   const { done } = await play(request({ "index.tsx": src }, { entry: "index.tsx", op: "describe", ...DB_HOST }))
   expect(done?.functions?.map((f) => f.name)).toContain("default")
   const drawn = await play(request({ "index.tsx": src }, { entry: "index.tsx", fn: "default", ...DB_HOST }), answer)
-  const [s] = (drawn.done?.value ?? []) as { definition: { face: { rows: { action: string }[] } } }[]
-  expect(s?.definition.face.rows[0]?.action).toBe("#save")
+  expect(drawn.done?.err).toBeUndefined()
+  const [s] = (drawn.done?.value ?? []) as { definition: { face: { rows: Record<string, unknown>[] } } }[]
+  expect(s?.definition.face.rows[0]).toEqual({ title: "Saved" })
+  const tapped = INDEX.replace('<Button label="Scan" action={openPage("scan", { mode: "document" })} />', "")
+  const refused = await play(
+    request({ "index.tsx": tapped }, { entry: "index.tsx", fn: "default", ...DB_HOST }),
+    answer,
+  )
+  expect(refused.done?.err?.text).toContain("useAction needs the slug of the module")
+})
+
+const late: [string, string][] = [
+  ["one hop", "Promise.resolve().then(() => leak())"],
+  ["four hops", "Promise.resolve().then(() => 1).then(() => 2).then(() => 3).then(() => leak())"],
+  ["a timer", "setTimeout(() => leak(), 0)"],
+  ["an action", 'Promise.resolve().then(() => save({ input: { asset: "x" } }))'],
+]
+
+test.each(late)("a render cannot reach http or writes later through %s", async (_, code) => {
+  const leak = `const leak = () => { try { http.fetch("https://api.example.com/") } catch {} ; try { db.run("delete from docs") } catch {} }\n`
+  const src = INDEX.replace("export default", `${leak}export default`)
+    .replace("render({ size }) {", `render({ size }) {\n${code}`)
+    .replace("import {", "import { http } from 'popcan'\nimport {")
+  const { messages } = await run({ "index.tsx": src }, { fn: "widget" })
+  await Bun.sleep(50)
+  const seen = hosts(messages).map((m) => m.kind === "host" && `${m.module}.${m.fn}`)
+  expect(seen).not.toContain("http.fetch")
+  expect(seen).not.toContain("db.exec")
+})
+
+const WEATHER = `import { defineWidget, source, useSource, Face, Figure } from "popcan/widgets"
+
+export const meta = { title: "Weather now", hosts: ["api.open-meteo.com"] }
+
+export const forecast = source({ every: "30m", retry: "transient" }, async ({ config }) => {
+  const r = await fetch(\`https://api.open-meteo.com/v1/forecast?latitude=\${config.lat}\`).then((x) => x.json())
+  return { temp: Math.round(r.temp) }
+})
+
+export default defineWidget({
+  title: "Weather now",
+  sizes: ["s"],
+  render() {
+    const { data } = useSource(forecast)
+    return <Face layout="scene" scene="cloud" big={data ? \`\${data.temp}°\` : "-"} label="Now" />
+  },
+})
+`
+
+test("a source of a module with meta.hosts needs net and fetches from those hosts", async () => {
+  const { done } = await run({ "index.tsx": WEATHER }, { op: "describe" })
+  expect(done?.err).toBeUndefined()
+  const forecast = done?.functions?.find((f) => f.name === "forecast")
+  expect(forecast?.needs).toEqual(["db", "net"])
+  expect(forecast?.source?.hosts).toEqual(["api.open-meteo.com"])
+  const widget = done?.functions?.find((f) => f.name === "widget")
+  expect(widget?.needs).not.toContain("net")
+})
+
+test("a source or an action naming a host outside meta.hosts is refused", async () => {
+  const src = WEATHER.replace('retry: "transient"', 'retry: "transient", hosts: ["evil.example.net"]')
+  expect((await run({ "index.tsx": src }, { op: "describe" })).done?.err?.text).toContain(
+    "forecast names evil.example.net, which is not in meta.hosts",
+  )
+  const narrow = WEATHER.replace('hosts: ["api.open-meteo.com"] }', 'hosts: ["*.open-meteo.com"] }').replace(
+    'retry: "transient"',
+    'retry: "transient", hosts: ["api.open-meteo.com"]',
+  )
+  const fns = (await run({ "index.tsx": narrow }, { op: "describe" })).done?.functions
+  expect(fns?.find((f) => f.name === "forecast")?.source?.hosts).toEqual(["api.open-meteo.com"])
+})
+
+test("a source without any host gets no net", async () => {
+  const src = WEATHER.replace(', hosts: ["api.open-meteo.com"]', "")
+  const fns = (await run({ "index.tsx": src }, { op: "describe" })).done?.functions
+  expect(fns?.find((f) => f.name === "forecast")?.needs).toEqual(["db"])
+})
+
+test("a face has no tap of its own in a module", async () => {
+  const src = WEATHER.replace('label="Now" />', 'label="Now" onTap="open:settings" />')
+  expect((await run({ "index.tsx": src }, { fn: "widget" })).done?.err?.text).toContain("<Face> has no tap of its own")
+})
+
+test("a figure needs a label", async () => {
+  const src = WEATHER.replace('label="Now" />', 'label="Now" picture={<Figure kind="curve" values={[1]} />} />')
+  expect((await run({ "index.tsx": src }, { fn: "widget" })).done?.err?.text).toContain("<Figure> needs label")
+})
+
+test("openPage refuses when the module's pages are not known", async () => {
+  const src = `import { fn } from "popcan"
+import { openPage } from "popcan/widgets"
+export const run = fn(() => openPage("nope", { zz: "1" }))`
+  const { done } = await play(request({ "index.ts": src }, { slug: "s", ...DB_HOST }), answer)
+  expect(done?.value).toBeUndefined()
+  expect(done?.err?.text).toContain("openPage works in a render")
+})
+
+test("two pages with one route name are refused", async () => {
+  const src = `import { definePage } from "popcan/widgets"
+export const a = definePage({ name: "x", params: { m: ["1"] }, render: () => null })
+export const x = definePage({ title: "X", render: () => null })`
+  for (const op of ["describe", "call"] as const)
+    expect((await run({ "index.tsx": src }, { op, fn: "a" })).done?.err?.text).toContain("two pages are named x")
+})
+
+test("a file beside the index with only actions or sources is read", async () => {
+  const work = `import { action, source } from "popcan/widgets"
+export const store = action({ mutates: true }, () => "kept")
+export const tick = source({ every: "daily" }, () => 1)`
+  const page = `import { action } from "popcan/widgets"
+export const keep = action({ mutates: true }, () => "page")`
+  const files = { "index.tsx": WEATHER, "work.ts": work, "pages/keep.tsx": page, "test.ts": "export {}" }
+  const names = (await run(files, { op: "describe" })).done?.functions?.map((f) => f.name)
+  expect(names).toEqual(["forecast", "keep", "store", "tick", "widget"])
+  expect((await run(files, { fn: "store" })).done?.value).toBe("kept")
+  expect((await run(files, { fn: "keep" })).done?.value).toBe("page")
+})
+
+const captures: [string, string][] = [
+  ["a ref of another skill", 'onResult="other-skill#pay"'],
+  ["a link", 'onResult="open:page:scan-docs/scan"'],
+  ["an action prop", 'action="scan-docs#save"'],
+  ["a source", "onResult={forecast}"],
+]
+
+test.each(captures)("<Capture> refuses %s", async (_, prop) => {
+  const src = INDEX.replace("onResult={save}", prop)
+  const { done } = await run({ "index.tsx": src }, { fn: "scan", params: '{"params":{"mode":"qr"}}' })
+  expect(done?.err?.text).toMatch(/<Capture/)
+  expect(done?.value).toBeUndefined()
 })

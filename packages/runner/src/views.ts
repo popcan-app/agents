@@ -1,18 +1,23 @@
 import { fn, specOf } from "./functions"
-import { frameOf, rendering, tapOf } from "./hooks"
+import { actionOf, frameOf, rendering, slugged, tapOf } from "./hooks"
 import type { Database, FnSpec } from "./wire"
 
 const NODE = Symbol("popcan.node")
 const SIZES = ["s", "m", "l", "w"]
 const VIEW_FILE = /^(db|wallet|widgets)\.(ts|tsx)$|^widgets\/[^/]+\.(ts|tsx)$|^pages\/[^/]+\.(mdx|ts|tsx)$/
-const DECLARES = /\bdefine(Widget|Wallet|Database|Page)\b/
+const MODULE_FILE = /^[^/]+\.(ts|tsx)$|^pages\/[^/]+\.(mdx|ts|tsx)$/
+const TEST_FILE = /(^|\/|\.)test\.\w+$/
+const DECLARES = /\bdefine(Widget|Wallet|Database|Page)\b|\b(source|action)\s*\(/
 const MAX_DEPTH = 50
 const SPAN = /^(\d{1,4})(m|h|d)$/
 const MINUTES = { m: 1, h: 60, d: 1440 }
 const TONES = ["accent", "mid", "soft", "ink", "pill"]
-const MAX_PATHS = 16
-const MAX_PATH_BYTES = 4096
-const PATH = /^[MLHVCSQTAZmlhvcsqtaz0-9 ,.-]+$/
+const MAX_SHAPES = 16
+const MAX_PATH_CHARS = 4096
+const MIN_WIDTH = 0.5
+const MAX_WIDTH = 32
+const PATH = /^\s*[Mm][MLHVCSQTAZmlhvcsqtaz0-9eE \t\n,.+-]*$/
+const SHAPE_KEYS = ["d", "fill", "stroke", "width"]
 const TAPS = ["onTap", "onResult"]
 
 export type Bag = Record<string, unknown>
@@ -32,9 +37,10 @@ type DatabaseHost = {
 
 export const isBag = (v: unknown): v is Bag => typeof v === "object" && v !== null && !Array.isArray(v)
 
-/** Whether a file beside the entry declares views or a database, so it is read although nothing imports it. */
-export function declaresViews(name: string, src: string): boolean {
-  return VIEW_FILE.test(name) && (name.endsWith(".mdx") || DECLARES.test(src))
+/** Whether a file beside the entry declares views, a database or server work, so it is read although nothing imports it. */
+export function declaresViews(name: string, src: string, module = false): boolean {
+  const place = module ? MODULE_FILE.test(name) && !TEST_FILE.test(name) : VIEW_FILE.test(name)
+  return place && (name.endsWith(".mdx") || DECLARES.test(src))
 }
 
 export class Databases {
@@ -210,6 +216,8 @@ export const jsxRuntime = {
 
 /** A function in the props becomes the ref of the action it is, and onTap or onResult becomes action. */
 function propsOf(kind: string, props: Bag): Bag {
+  if (kind === "Capture") return captureProps(props)
+  if (!slugged()) return props
   const out: Bag = {}
   for (const [k, v] of Object.entries(props)) {
     if (TAPS.includes(k)) {
@@ -221,6 +229,12 @@ function propsOf(kind: string, props: Bag): Bag {
     else out[k] = v
   }
   return out
+}
+
+function captureProps(props: Bag): Bag {
+  const { onResult, action, ...rest } = props
+  if (action !== undefined) throw new TypeError("<Capture> takes onResult, an action of this module, not action")
+  return { ...rest, action: actionOf(onResult, "<Capture onResult>") }
 }
 
 export const part =
@@ -275,26 +289,49 @@ function lists(n: Node, into: Bag, other: (c: Node) => void): void {
   }
 }
 
-function drawOf(props: Bag): Bag {
-  const { paths, ...rest } = props
-  const odd = Object.keys(rest).find((k) => k !== "label")
-  if (odd !== undefined) throw new TypeError(`<Draw> takes paths and label, not ${odd}`)
-  if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_PATHS)
-    throw new TypeError(`<Draw> needs 1 to ${MAX_PATHS} paths`)
-  let bytes = 0
-  const out: Bag[] = []
-  for (const p of paths as unknown[]) {
-    if (!isBag(p) || typeof p.d !== "string" || !PATH.test(p.d))
-      throw new TypeError("<Draw>: a path is { d, tone } with d in path commands and numbers on a 256 grid")
-    const other = Object.keys(p).find((k) => k !== "d" && k !== "tone")
-    if (other !== undefined) throw new TypeError(`<Draw>: a path takes d and tone, not ${other}`)
-    if (p.tone !== undefined && (typeof p.tone !== "string" || !TONES.includes(p.tone)))
-      throw new TypeError(`<Draw>: tone is one of ${TONES.join(", ")}; colours come from the palette`)
-    bytes += p.d.length
-    out.push(p.tone === undefined ? { d: p.d } : { d: p.d, tone: p.tone })
+function toneOf(v: unknown, what: string): string | undefined {
+  if (v === undefined) return undefined
+  if (typeof v !== "string" || !TONES.includes(v))
+    throw new TypeError(`<Draw>: ${what} is one of ${TONES.join(", ")}; colours come from the palette`)
+  return v
+}
+
+function shapeOf(p: unknown): Bag {
+  if (!isBag(p) || typeof p.d !== "string" || !PATH.test(p.d))
+    throw new TypeError("<Draw>: a shape is { d, fill?, stroke?, width? } with d in path commands on a 256 grid")
+  const other = Object.keys(p).find((k) => !SHAPE_KEYS.includes(k))
+  if (other !== undefined) throw new TypeError(`<Draw>: a shape takes ${SHAPE_KEYS.join(", ")}, not ${other}`)
+  const fill = toneOf(p.fill, "fill")
+  const stroke = toneOf(p.stroke, "stroke")
+  if (p.width !== undefined && (typeof p.width !== "number" || !(p.width >= MIN_WIDTH && p.width <= MAX_WIDTH)))
+    throw new TypeError(`<Draw>: width is ${MIN_WIDTH} to ${MAX_WIDTH} on the 256 grid`)
+  return {
+    d: p.d,
+    ...(fill === undefined ? {} : { fill }),
+    ...(stroke === undefined ? {} : { stroke }),
+    ...(p.width === undefined ? {} : { width: p.width }),
   }
-  if (bytes > MAX_PATH_BYTES) throw new TypeError(`<Draw>: at most ${MAX_PATH_BYTES} bytes of path data`)
-  return { kind: "draw", ...rest, paths: out }
+}
+
+function drawOf(props: Bag): Bag {
+  const { shapes, label, ...rest } = props
+  const odd = Object.keys(rest)[0]
+  if (odd !== undefined) throw new TypeError(`<Draw> takes shapes and label, not ${odd}`)
+  if (label !== undefined && typeof label !== "string") throw new TypeError("<Draw>: label is text")
+  if (!Array.isArray(shapes) || shapes.length === 0 || shapes.length > MAX_SHAPES)
+    throw new TypeError(`<Draw> needs 1 to ${MAX_SHAPES} shapes`)
+  const out = (shapes as unknown[]).map(shapeOf)
+  if (out.reduce((n, p) => n + (p.d as string).length, 0) > MAX_PATH_CHARS)
+    throw new TypeError(`<Draw>: at most ${MAX_PATH_CHARS} characters of path data`)
+  return { kind: "draw", shapes: out, ...(label === undefined ? {} : { label }) }
+}
+
+function figureOf(props: Bag): Bag {
+  const { kind, label, ...rest } = props
+  if (typeof kind !== "string" || kind === "") throw new TypeError('<Figure> needs kind, such as "ring" or "curve"')
+  if (typeof label !== "string" || label.trim() === "")
+    throw new TypeError("<Figure> needs label, the words a screen reader says for it")
+  return { kind: "figure", figure: kind, label, ...rest }
 }
 
 /** The picture of a face from <Picture>, <Figure kind="ring">, <Draw> or an object. */
@@ -303,10 +340,7 @@ export function pictureOf(v: unknown): unknown {
     if (!PICTURES.has(v[NODE])) throw new TypeError(`<${v[NODE]}> is not a picture`)
     const props = leaf(v)
     if (v[NODE] === "Draw") return drawOf(props)
-    if (v[NODE] === "Figure") {
-      const { kind, ...rest } = props
-      return { kind: "figure", figure: kind, ...rest }
-    }
+    if (v[NODE] === "Figure") return figureOf(props)
     return props
   }
   if (isBag(v) && v.kind === undefined && typeof v.icon === "string") return { kind: "icon", ...v }
@@ -315,6 +349,8 @@ export function pictureOf(v: unknown): unknown {
 
 function faceOf(n: Node): Bag {
   const face: Bag = { ...n.props }
+  if (slugged() && face.action !== undefined)
+    throw new TypeError("<Face> has no tap of its own; put the tap on a <Button> or a <Row> inside it")
   if (face.picture !== undefined) face.picture = pictureOf(face.picture)
   lists(n, face, (c) => {
     if (PICTURES.has(c[NODE])) face.picture = pictureOf(c)

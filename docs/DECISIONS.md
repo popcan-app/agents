@@ -69,3 +69,18 @@ Taps are text: refs `<slug>#<name>`, links `open:page:<slug>/<name>?k=v` with a 
 The protocol is version 2 and the runner still takes version 1, because nothing a version 1 request means has changed. A server that needs modules sends 2 and learns from an older image's refusal that it must pull a newer one. This deviates from the rule that a protocol change lands with `popcan`'s side in the same piece of work: the server side is its own track, and the old server keeps working with the new image meanwhile.
 
 The house style of modules (one default export, ASCII names, almost no comments) is a set of `lint` warnings, since the image has no formatter.
+
+## 13. Widget modules follow the kit and the owner's host list (2026-12-20)
+
+Corrections to 12 after review, decided by the agent; the maintainer may revisit.
+
+- **A view session stays read-only to its end.** 12 said a render is refused `http` and writes in the runner; that held only while the render's own synchronous code ran, and a promise or a timer it left behind could still fetch, write or call an action before `done`. A `call` of a view now keeps the whole session read-only. The `test` op guards only the synchronous part; the server's view sessions get a read-only `db` regardless, and stay the wall.
+- **`meta.hosts` is the one approved list.** A source's or an action's `hosts` may only narrow it and describe refuses a host outside it; without its own list a source or an action may reach all of `meta.hosts`. Describe reports the effective list in `source.hosts` or `action.hosts` and adds `"net"` when it is not empty, so the plan's weather example passes the needs check as written. The server enforces the effective list per function.
+- **Pictures follow the label kit.** `<Draw>` makes `{ kind: "draw", shapes: [{ d, fill?, stroke?, width? }], label? }` with the kit's caps (16 shapes, 4096 characters, width 0.5 to 32, face tones only), not the `paths`/`tone` shape of 12. `<Figure>` needs `label`, as the kit does.
+- **A face has no tap of its own.** Neither the kit nor `widgetdef` has one, so `<Face onTap>` in a module is refused with a hint to put the tap on a `<Button>` or a `<Row>`. The plan's scan widget opens its page from a button. A whole-face tap needs the kit and `widgetdef` first, then the runner.
+- **Refs need a slug.** Without a `slug` in the request, props keep their protocol 1 meaning (a function in a prop is dropped) and `useAction` and `<Capture>` fail; there is no `#name` ref, which the server would not parse.
+- **Links only where pages are known.** `openPage` fails unless the session read the module's view files and knows its pages; two pages with one route name are refused.
+- **Captures run an action of the module.** `<Capture onResult>` takes an `action()` export only, never a text.
+- **Every file of a module that declares work is read.** In a module, any `.ts`, `.tsx` or `.mdx` file at the top or in `pages/` (test files aside) that declares a view, a database, a source or an action is read on describe and call.
+- **The render lint is narrower and wider.** It skips a `fetch` the file binds itself, warns about writes only on database handles, and checks a `render` or `load` given by name. The plan's lint for actions that need UI but are not `openPage` belongs to the server's deep-link work, which knows what a tap needs.
+- **No fuzzing tool here.** Seeded random tests over several seeds stand in for the runner's own checks; the untrusted parser of `open:page:` is the server's and is fuzzed there.

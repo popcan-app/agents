@@ -17,17 +17,26 @@ const isBag = (v: unknown): v is Bag => typeof v === "object" && v !== null && !
 
 let frame: Frame | undefined
 let work = 0
+let viewed = false
 const place: { slug?: string; pages?: Map<string, Params | undefined> } = {}
 
 /** Where the files belong: the slug that refs and links start with, and the pages the module declares. */
 export function locate(slug: string | undefined, pages?: Map<string, Params | undefined>): void {
   if (slug !== undefined && !SLUG.test(slug)) throw new TypeError("the module's slug is not lowercase words")
   place.slug = slug
-  if (pages !== undefined) place.pages = pages
+  place.pages = pages
 }
 
-/** Whether a render or a page's load runs now: it reads the database and nothing else. */
-export const pure = (): boolean => frame !== undefined
+/** Whether the server said whose files these are; without it props keep their old meaning. */
+export const slugged = (): boolean => place.slug !== undefined
+
+/** Whether a render or a page's load runs now, or ran in this session: from then on it reads and nothing else. */
+export const pure = (): boolean => frame !== undefined || viewed
+
+/** A session that calls a view stays read-only to its end, so work a render leaves behind cannot write or fetch. */
+export function onlyViews(): void {
+  viewed = true
+}
 
 /** Whether a source or an action runs now, and so may fetch. */
 export const atWork = (): boolean => work > 0 && frame === undefined
@@ -137,14 +146,15 @@ export function useState(key: unknown, initial?: unknown): [unknown, (next: unkn
   return [kept, set]
 }
 
-/** The ref a tap calls: slug#name, or #name when the server did not say whose files these are. */
+/** The ref a tap calls: slug#name. */
 export function refOf(v: unknown, what: string): string {
+  if (place.slug === undefined) throw new TypeError(`${what} needs the slug of the module; the server sent none`)
   const spec = specOf(v)
   if (spec === undefined || spec.view !== undefined || spec.source !== undefined)
     throw new TypeError(`${what} takes an action or a function made with fn`)
   const name = exportName(v)
   if (name === undefined) throw new TypeError(`${what}: export the action, so a tap can call it`)
-  return `${place.slug ?? ""}#${name}`
+  return `${place.slug}#${name}`
 }
 
 export const useAction = (v: unknown): string => refOf(v, "useAction")
@@ -152,6 +162,13 @@ export const useAction = (v: unknown): string => refOf(v, "useAction")
 /** What a tap does: a ref, a link from openPage or a setter, or a text the server checks. */
 export function tapOf(v: unknown, what: string): string {
   if (typeof v === "string") return v
+  return refOf(v, what)
+}
+
+/** What a capture runs: an action of this module, never a text. */
+export function actionOf(v: unknown, what: string): string {
+  if (typeof v !== "function" || specOf(v)?.action === undefined)
+    throw new TypeError(`${what} takes an action of this module made with action()`)
   return refOf(v, what)
 }
 
@@ -183,10 +200,10 @@ export function openPage(name: unknown, params?: unknown): string {
     if (!PARAM.test(k)) throw new TypeError(`openPage: ${k} is not a param name`)
     return `${k}=${paramValue(k, given[k])}`
   })
-  if (place.pages !== undefined) {
-    if (!place.pages.has(name)) throw new TypeError(`openPage: this module has no page named ${name}`)
-    checkParams(place.pages.get(name), given, name)
-  }
+  if (place.pages === undefined)
+    throw new TypeError("openPage works in a render of a widget module's widget or page, where its pages are known")
+  if (!place.pages.has(name)) throw new TypeError(`openPage: this module has no page named ${name}`)
+  checkParams(place.pages.get(name), given, name)
   return `open:page:${place.slug}/${name}${query.length > 0 ? `?${query.join("&")}` : ""}`
 }
 

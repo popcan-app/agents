@@ -1,3 +1,4 @@
+import { hostAllowed } from "./hosts"
 import type { View } from "./views"
 import { failure, type FnSpec } from "./wire"
 
@@ -43,6 +44,31 @@ export const exportName = (v: unknown): string | undefined => (typeof v === "fun
 
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : [])
 
+type Work = { hosts: string[] }
+
+/**
+ * meta.hosts is the one list the owner approves. A source or an action may name fewer of them; without its own list it
+ * may reach all of them, and so it needs "net" whenever it may reach any host.
+ */
+function hostsIn(meta: unknown, name: string, spec: Record<string, unknown>): Partial<FnSpec> {
+  const kind = spec.source !== undefined ? "source" : spec.action !== undefined ? "action" : undefined
+  if (kind === undefined) return {}
+  const work = spec[kind] as Work
+  const allowed = texts((meta as { hosts?: unknown } | null)?.hosts)
+  const covered = (h: string): boolean =>
+    h.startsWith("*.")
+      ? allowed.some((p) => p === "*" || p === h || (p.startsWith("*.") && h.slice(1).endsWith(p.slice(1))))
+      : hostAllowed(allowed, h)
+  const outside = work.hosts.find((h) => !covered(h))
+  if (outside !== undefined) throw failure("script", `${name} names ${outside}, which is not in meta.hosts`)
+  const hosts = work.hosts.length > 0 ? work.hosts : allowed
+  const needs = texts(spec.needs)
+  return {
+    needs: hosts.length > 0 && !needs.includes("net") ? [...needs, "net"] : needs,
+    [kind]: { ...work, hosts },
+  }
+}
+
 export function describeModule(exports: Record<string, unknown>): { meta: unknown; functions: FnSpec[] } {
   const functions: FnSpec[] = []
   for (const name of Object.keys(exports).toSorted()) {
@@ -61,6 +87,7 @@ export function describeModule(exports: Record<string, unknown>): { meta: unknow
       ...(spec.view === undefined ? {} : { view: spec.view as View }),
       ...(spec.source === undefined ? {} : { source: spec.source as FnSpec["source"] }),
       ...(spec.action === undefined ? {} : { action: spec.action as FnSpec["action"] }),
+      ...hostsIn(exports.meta, name, spec),
     })
   }
   return { meta: exports.meta ?? {}, functions }

@@ -99,3 +99,32 @@ test("lint holds a module to the house style", () => {
   ])
   expect(lint(files, limits)).toEqual([])
 })
+
+test("the render lint knows a local fetch, a task's run and a render given by name", () => {
+  const src = `import { defineWidget, definePage } from "popcan/widgets"
+import { db } from "popcan"
+const fetch = (n: number) => n * 2
+const task = { run: () => 1 }
+function draw() {
+  db.exec("main", "delete from t")
+  return null
+}
+const load = () => http.get("https://api.example.com/")
+export const page = definePage({ title: "P", load, render: draw })
+export default defineWidget({ sizes: ["s"], render: () => { fetch(1); task.run(); return null } })
+`
+  const found = lint({ "index.tsx": src }, limits).map((p) => [p.line, p.severity, p.message])
+  expect(found).toEqual([
+    [9, "error", "a render only reads; fetch in a source and use its data"],
+    [6, "warning", "a render only reads; write in an action"],
+  ])
+})
+
+test("the weather example of the plan passes with the needs describe gives its source", () => {
+  const src = `import { source } from "popcan/widgets"
+export const meta = { hosts: ["api.example.com"] }
+export const forecast = source({ every: "30m" }, async () => (await fetch("https://api.example.com/v1")).json())
+`
+  const weather: LintSpec = { ...spec, functions: [{ name: "forecast", needs: ["db", "net"], mutates: false }] }
+  expect(analyze({ "index.tsx": src }, weather, limits)).toEqual([])
+})
