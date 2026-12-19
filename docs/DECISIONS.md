@@ -57,3 +57,15 @@ Popcan's pages are Markdown with a few parts and values, written by an agent. `s
 The MDX compiler and its Markdown parser are about sixty packages that make HTML elements, which is what a page must not have. Ours finds where an expression ends with the parser the runner already has, and leaves the Markdown itself to the panel. It keeps every line in its place, so problems and checkpoints name the author's line.
 
 Code goes only at the top of a file. Exports between paragraphs are text: nobody needs them, and a rule without exceptions is easier to write for.
+
+## 12. Widget modules in protocol 2 (2026-12-20)
+
+A widget module is a folder with its widget, pages, database, sources and actions, written as React-shaped TSX. Sources and actions are marked functions like `fn`, with `source` or `action` in their spec, so the server schedules, approves and calls them the way it does any function; their return values and the clock of `every` are the server's. Hooks read only what the server sent with the call (`sources`, `state`, `clock`, `weather`) or the module's database, so a render stays a pure function of its input and the runner keeps no state between calls.
+
+`fetch` comes back as a shim over the host's `http.fetch`, in sources and actions only, so every check stays in Go. While a render runs, `http` and database writes are refused in the runner too, and `analyze` reads a bare `fetch` as `http.fetch`, so a render that fetches fails the server's needs check before it runs.
+
+Taps are text: refs `<slug>#<name>`, links `open:page:<slug>/<name>?k=v` with a closed alphabet, and `state:<key>=<json>`. The runner checks them for a better message; the server parses them again.
+
+The protocol is version 2 and the runner still takes version 1, because nothing a version 1 request means has changed. A server that needs modules sends 2 and learns from an older image's refusal that it must pull a newer one. This deviates from the rule that a protocol change lands with `popcan`'s side in the same piece of work: the server side is its own track, and the old server keeps working with the new image meanwhile.
+
+The house style of modules (one default export, ASCII names, almost no comments) is a set of `lint` warnings, since the image has no formatter.

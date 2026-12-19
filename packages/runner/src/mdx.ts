@@ -10,6 +10,7 @@ export const PAGE_PARTS = [
   "Ask",
   "Blocks",
   "Button",
+  "Capture",
   "Chart",
   "Grid",
   "Heading",
@@ -22,7 +23,7 @@ export const PAGE_PARTS = [
   "Tabs",
   "Text",
 ]
-const WIDGET_PARTS = ["Widget", "Face", "Picture", "Code", "Row", "Size"]
+const WIDGET_PARTS = ["Widget", "Face", "Picture", "Figure", "Draw", "Code", "Row", "Size"]
 
 const JSX = Parser.extend(tsPlugin({ jsx: {} }))
 
@@ -201,6 +202,6 @@ export function toTsx(src: string, check: Check): string {
     p.fail(0, "a page starts with: export const page = definePage({ title })")
   const body = p.body()
   const parts = [...PAGE_PARTS, ...WIDGET_PARTS].filter((name) => !new RegExp(`\\b${name}\\b`).test(head))
-  const open = `;export default $page(page, ({ data, config, clock, weather }) => { const { ${parts.join(", ")} } = $ui; return <>`
+  const open = `;export default $page(page, ({ data, config, clock, weather, params }) => { const { ${parts.join(", ")} } = $ui; return <>`
   return `import { $page, $md, $lit, $ui } from "popcan/pages";${head}${open}${body}</>})`
 }

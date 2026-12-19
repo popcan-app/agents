@@ -76,7 +76,9 @@ test("failures carry their kind", async () => {
   expect(await kinds(skill("await new Promise(() => {})"))).toEqual(["pending"])
   expect(await kinds(skill("const f = () => f() + 1; return f()"))).toEqual(["tooLarge"])
   expect(await kinds(skill('return "x".repeat(2 << 20)'))).toEqual(["tooLarge"])
-  expect(await kinds(skill("return 1"), { version: 2 })).toEqual(["panic"])
+  expect(await kinds(skill("return 1"), { version: 3 })).toEqual(["panic"])
+  expect(await kinds(skill("return 1"), { version: 0 })).toEqual(["panic"])
+  expect(await kinds(skill("return 1"), { version: 1 })).toBeUndefined()
 })
 
 test.each(["node:fs", "fs", "child_process", "bun", "bun:ffi", "left-pad", "/etc/hosts"])(
@@ -193,7 +195,9 @@ const open = [...bun.filter((k) => Bun[k] !== undefined), ...proc.filter((k) => 
 for (const k of ["Worker", "ShadowRealm", "WebSocket"]) if (globalThis[k] !== undefined) open.push(k)
 open.push(await fetch("file:///etc/hosts").then(() => "fetch", (e) => e.message))
 return open`
-  expect(await value(body)).toEqual(['there is no network here; use http from "popcan"'])
+  expect(await value(body)).toEqual([
+    'fetch works in a source or an action of a widget module; elsewhere use http from "popcan"',
+  ])
 })
 
 test("process.exit ends the session without a result", async () => {

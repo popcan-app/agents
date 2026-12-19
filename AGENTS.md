@@ -4,7 +4,7 @@ Read [docs/RULES.md](docs/RULES.md) first: the rules of every popcan-app reposit
 
 agents is the runtime Popcan's skills run in: a runner that executes one skill session in Bun, a supervisor that runs many of them side by side, and the image `ghcr.io/popcan-app/agents` with both. It never decides what a script may do: the Popcan server holds the capabilities, the limits and the host functions, and trusts nothing that comes out of here. Its only user is `popcan`, which starts the image and vendors the two bundles for its tests.
 
-Status: the runner (protocol 1), the supervisor, the image, their tests and the workflows exist. The image has not been published yet. Agent CLIs, package installs and a mounted workspace do not exist. Run `make check` before considering a change done.
+Status: the runner (protocol 2, which still takes protocol 1 requests), the supervisor, the image, their tests and the workflows exist. The image workflow publishes `ghcr.io/popcan-app/agents` on every push to main. Agent CLIs, package installs and a mounted workspace do not exist. Run `make check` before considering a change done.
 
 ## Layout
 

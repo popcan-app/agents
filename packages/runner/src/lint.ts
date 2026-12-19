@@ -1,9 +1,31 @@
-import { Budget, keyOf, lintable, type Node, nodes, parseFiles, position, walk } from "./ast"
-import { compileProblems } from "./compile"
+import {
+  Budget,
+  calleeOf,
+  commentsOf,
+  isFunction,
+  keyOf,
+  lintable,
+  member,
+  nameOf,
+  type Node,
+  nodes,
+  parseFiles,
+  position,
+  unwrap,
+  walk,
+} from "./ast"
+import { codeOf, compileProblems } from "./compile"
 import type { Limits, Problem } from "./wire"
 
 const MAX_PROBLEMS = 100
 const MAX_NODES = 2_000_000
+const VIEWS = new Set(["defineWidget", "definePage", "defineWallet"])
+const PURE = new Set(["render", "load"])
+const WRITES = new Set(["exec", "batch", "run"])
+const ASCII = /^[\x20-\x7e]*$/
+const MIN_COMMENTS = 3
+const LINES_PER_COMMENT = 20
+const INDEX = /^index\.tsx?$/
 
 const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
@@ -37,7 +59,69 @@ function duplicateKeys(file: string, object: Node): Problem[] {
   return out
 }
 
-export function lint(files: Record<string, string>, limits: Limits): Problem[] {
+/** What a render or a page's load reaches that is not reading: fetch, http and writes. */
+function impure(file: string, program: unknown, budget: Budget): Problem[] {
+  const out: Problem[] = []
+  const check = (body: Node): void =>
+    walk(body, budget, (n) => {
+      const callee = calleeOf(n)
+      if (n.type !== "CallExpression" || !callee) return true
+      const name = nameOf(callee)
+      const m = member(callee)
+      const at = { file, ...position(n) }
+      if (name === "fetch" || (m && nameOf(m.object) === "http"))
+        out.push({ ...at, severity: "error", message: "a render only reads; fetch in a source and use its data" })
+      else if (m && !m.literal && WRITES.has(m.property) && nameOf(m.object) !== undefined)
+        out.push({ ...at, severity: "warning", message: "a render only reads; write in an action" })
+      return true
+    })
+  walk(program, budget, (n) => {
+    const callee = calleeOf(n)
+    const spec = unwrap(nodes(n.arguments)[0])
+    if (n.type !== "CallExpression" || !VIEWS.has(nameOf(callee) ?? "") || spec?.type !== "ObjectExpression")
+      return true
+    for (const p of nodes(spec.properties)) {
+      const fn = unwrap(p.type === "Property" ? p.value : undefined)
+      if (PURE.has(keyOf(p) ?? "") && (isFunction(fn) || p.method === true)) check(fn ?? p)
+    }
+    return true
+  })
+  return out
+}
+
+/** The house style of a widget module: its index exports the widget as default, English names, almost no comments. */
+function houseStyle(file: string, src: string, program: Node, budget: Budget): Problem[] {
+  const out: Problem[] = []
+  const top = nodes(program.body)
+  if (INDEX.test(file) && !top.some((n) => n.type === "ExportDefaultDeclaration"))
+    out.push({
+      file,
+      line: 1,
+      column: 1,
+      severity: "warning",
+      message: "a module's index exports its widget as default: export default defineWidget({ … })",
+    })
+  let named = false
+  walk(program, budget, (n) => {
+    if (named || n.type !== "Identifier" || ASCII.test(String(n.name))) return true
+    named = true
+    out.push({ file, ...position(n), severity: "warning", message: "names in code are English words in ASCII" })
+    return false
+  })
+  const comments = commentsOf(file, src)
+  const allowed = Math.max(MIN_COMMENTS, Math.floor(src.split("\n").length / LINES_PER_COMMENT))
+  let lines = 0
+  for (const c of comments) {
+    lines += c.lines
+    if (lines <= allowed) continue
+    const message = "almost no comments: say it with names; keep a comment only where the code cannot"
+    out.push({ file, line: c.line, column: 1, severity: "warning", message })
+    break
+  }
+  return out
+}
+
+export function lint(files: Record<string, string>, limits: Limits, layout?: string): Problem[] {
   const out: Problem[] = []
   for (const name of Object.keys(files).toSorted()) {
     const src = files[name] ?? ""
@@ -49,10 +133,14 @@ export function lint(files: Record<string, string>, limits: Limits): Problem[] {
       const program = parseFiles({ [name.replace(/\.test(\.\w+)$/, "$1")]: src }, limits)
         .values()
         .next().value?.program
-      walk(program, new Budget(MAX_NODES), (n) => {
+      const budget = new Budget(MAX_NODES)
+      walk(program, budget, (n) => {
         if (n.type === "ObjectExpression") out.push(...duplicateKeys(name, n))
         return true
       })
+      out.push(...impure(name, program, budget))
+      if (layout === "module" && program && !/(^|\/|\.)test\.\w+$/.test(name))
+        out.push(...houseStyle(name, codeOf(name, src), program, budget))
     } catch {
       continue
     }

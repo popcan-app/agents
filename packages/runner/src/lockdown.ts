@@ -83,7 +83,7 @@ function quietConsole(write: Write): Record<string, unknown> {
   return out
 }
 
-export function lockdown(write: Write): void {
+export function lockdown(write: Write, fetch: (input: unknown, init?: unknown) => Promise<unknown>): void {
   const stream = {
     write: (chunk: unknown) => {
       write("info", [typeof chunk === "string" ? chunk.trimEnd() : "[bytes]"])
@@ -101,6 +101,6 @@ export function lockdown(write: Write): void {
   for (const name of GLOBALS) Reflect.deleteProperty(globalThis, name)
   Object.assign(globalThis, {
     console: quiet,
-    fetch: () => Promise.reject(new Error('there is no network here; use http from "popcan"')),
+    fetch,
   })
 }

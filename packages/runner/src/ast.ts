@@ -76,7 +76,24 @@ export function parseFiles(files: Record<string, string>, limits: Limits): Map<s
   return out
 }
 
-function parse(name: string, src: string): Node {
+export type Comment = { line: number; lines: number }
+
+/** The comments of a file that already parsed, with the line each starts on and how many lines it takes. */
+export function commentsOf(name: string, src: string): Comment[] {
+  const out: Comment[] = []
+  try {
+    parse(name, src, (_block, body, _start, _end, at) => {
+      out.push({ line: at?.line ?? 1, lines: body.split("\n").filter((r) => r.trim() !== "").length || 1 })
+    })
+  } catch {
+    return []
+  }
+  return out
+}
+
+type OnComment = (block: boolean, text: string, start: number, end: number, at?: { line: number }) => void
+
+function parse(name: string, src: string, onComment?: OnComment): Node {
   const parser = hasElements(name) ? TypeScriptJSX : TypeScript
   try {
     return parser.parse(src, {
@@ -84,6 +101,7 @@ function parse(name: string, src: string): Node {
       sourceType: "module",
       locations: true,
       allowHashBang: true,
+      ...(onComment === undefined ? {} : { onComment }),
     }) as unknown as Node
   } catch (e) {
     const at = (e as { loc?: { line: number; column: number } }).loc

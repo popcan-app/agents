@@ -21,6 +21,26 @@ export function isView(v: unknown): boolean {
   return isMarked(v) && v[SPEC].view !== undefined
 }
 
+/** A source or an action: server work a module exports beside its views. */
+export function isWork(v: unknown): boolean {
+  return isMarked(v) && (v[SPEC].source !== undefined || v[SPEC].action !== undefined)
+}
+
+export function specOf(v: unknown): Record<string, unknown> | undefined {
+  return isMarked(v) ? v[SPEC] : undefined
+}
+
+const names = new WeakMap<object, string>()
+
+/** Remembers the name each function is exported under, so a value in a render can name it. */
+export function nameAll(exports: Record<string, unknown>): void {
+  for (const [name, v] of Object.entries(exports)) {
+    if (isMarked(v) && !names.has(v)) names.set(v, name)
+  }
+}
+
+export const exportName = (v: unknown): string | undefined => (typeof v === "function" ? names.get(v) : undefined)
+
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : [])
 
 export function describeModule(exports: Record<string, unknown>): { meta: unknown; functions: FnSpec[] } {
@@ -39,6 +59,8 @@ export function describeModule(exports: Record<string, unknown>): { meta: unknow
       risk: texts(spec.risk),
       timeoutMs: Math.trunc(Number(spec.timeoutMs ?? 0)) || 0,
       ...(spec.view === undefined ? {} : { view: spec.view as View }),
+      ...(spec.source === undefined ? {} : { source: spec.source as FnSpec["source"] }),
+      ...(spec.action === undefined ? {} : { action: spec.action as FnSpec["action"] }),
     })
   }
   return { meta: exports.meta ?? {}, functions }

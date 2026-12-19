@@ -2,7 +2,7 @@ import { analyze } from "./analyze"
 import { findChecks } from "./checks"
 import { lint } from "./lint"
 import { errorOf, Session } from "./session"
-import { Channel, failure, type Message, type Request, VERSION } from "./wire"
+import { Channel, failure, type Message, MIN_VERSION, type Request, VERSION } from "./wire"
 
 const wire = new Channel()
 let finished = false
@@ -20,10 +20,11 @@ function finish(m: Omit<Extract<Message, { kind: "done" }>, "kind">): never {
 }
 
 async function execute(req: Request): Promise<Omit<Extract<Message, { kind: "done" }>, "kind">> {
-  if (req.version !== VERSION) throw failure("panic", "protocol version")
+  if (!Number.isInteger(req.version) || req.version < MIN_VERSION || req.version > VERSION)
+    throw failure("panic", "protocol version")
   switch (req.op) {
     case "lint":
-      return { problems: lint(req.files, req.limits) }
+      return { problems: lint(req.files, req.limits, req.layout) }
     case "checks":
       return { checks: findChecks(req.files, req.limits) }
     case "analyze":

@@ -99,7 +99,10 @@ class Analyzer {
   }
 
   #callee(unit: Unit, v: unknown): Callee | undefined {
-    const direct = unit.sdkName(v) ?? nameOf(v)
+    const own = nameOf(v)
+    if (own === "fetch" && unit.sdkName(v) === undefined && !unit.helpers.has(own) && !unit.links.has(own))
+      return { module: "http", name: "fetch" }
+    const direct = unit.sdkName(v) ?? own
     if (direct !== undefined) return { module: "", name: direct }
     const m = member(v)
     if (!m || m.literal) return undefined

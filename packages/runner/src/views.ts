@@ -1,4 +1,5 @@
-import { fn } from "./functions"
+import { fn, specOf } from "./functions"
+import { frameOf, rendering, tapOf } from "./hooks"
 import type { Database, FnSpec } from "./wire"
 
 const NODE = Symbol("popcan.node")
@@ -8,6 +9,11 @@ const DECLARES = /\bdefine(Widget|Wallet|Database|Page)\b/
 const MAX_DEPTH = 50
 const SPAN = /^(\d{1,4})(m|h|d)$/
 const MINUTES = { m: 1, h: 60, d: 1440 }
+const TONES = ["accent", "mid", "soft", "ink", "pill"]
+const MAX_PATHS = 16
+const MAX_PATH_BYTES = 4096
+const PATH = /^[MLHVCSQTAZmlhvcsqtaz0-9 ,.-]+$/
+const TAPS = ["onTap", "onResult"]
 
 export type Bag = Record<string, unknown>
 type Signals = { clock?: unknown; weather?: unknown }
@@ -39,7 +45,15 @@ export class Databases {
     this.#host = host
   }
 
-  readonly define = (spec: unknown): unknown => {
+  #handles = new Map<string, unknown>()
+
+  /** The database a module's hooks and server work use when they name none. */
+  primary(): unknown {
+    return this.#handles.get("main") ?? (this.#handles.size === 1 ? [...this.#handles.values()][0] : undefined)
+  }
+
+  readonly define = (input: unknown): unknown => {
+    const spec = Array.isArray(input) ? { migrations: input } : input
     if (!isBag(spec)) throw new TypeError("defineDatabase needs { migrations, tables }")
     const file = spec.file ?? "main"
     if (typeof file !== "string") throw new TypeError("defineDatabase: file must be a string")
@@ -59,7 +73,9 @@ export class Databases {
       tables[name] = Object.fromEntries(Object.entries(table.columns).map(([c, t]) => [c, String(t)]))
     }
     this.all.push({ file, migrations, tables })
-    return this.#handle(file, migrations, specs)
+    const handle = this.#handle(file, migrations, specs)
+    this.#handles.set(file, handle)
+    return handle
   }
 
   #handle(file: string, migrations: string[], specs: Bag): unknown {
@@ -88,6 +104,7 @@ export class Databases {
       tables: Object.freeze(tables),
       query: (sql: string, params?: unknown[]) => ensure().query(file, sql, params),
       exec: (sql: string, params?: unknown[]) => ensure().exec(file, sql, params),
+      run: (sql: string, params?: unknown[]) => ensure().exec(file, sql, params),
       batch: (stmts: unknown[]) => ensure().batch(file, stmts),
     })
   }
@@ -142,7 +159,7 @@ export const configOf = (spec: Bag, given: unknown): Bag => ({
   ...(isBag(given) ? given : undefined),
 })
 
-export function views(db: () => unknown): { defineWidget: unknown; defineWallet: unknown } {
+export function views(db: () => unknown, primary: () => unknown): { defineWidget: unknown; defineWallet: unknown } {
   const defineWidget = (input: unknown): unknown => {
     const { spec, render } = viewOf("defineWidget", input)
     const sizes = Array.isArray(spec.sizes) ? spec.sizes.map(String) : []
@@ -150,10 +167,14 @@ export function views(db: () => unknown): { defineWidget: unknown; defineWallet:
       throw new TypeError(`defineWidget needs sizes, some of ${SIZES.join(", ")}`)
     return fn(declared(spec, "widget", sizes), async (params) => {
       const config = configOf(spec, (params as Bag).config)
+      const frame = frameOf(params, spec.db ?? primary() ?? db(), config)
       const out: unknown[] = []
       for (const size of sizes) {
-        const shown = await render({ db: spec.db ?? db(), size, config, ...signals(params) })
-        out.push({ size, ...widgetOf(shown) })
+        const shown = await rendering(frame, () => render({ db: spec.db ?? db(), size, config, ...signals(params) }))
+        const made = widgetOf(shown)
+        const def = made.definition as Bag
+        if (def.title === undefined && typeof spec.title === "string") def.title = spec.title
+        out.push({ size, ...made })
       }
       return out
     })
@@ -162,7 +183,8 @@ export function views(db: () => unknown): { defineWidget: unknown; defineWallet:
     const { spec, render } = viewOf("defineWallet", input)
     return fn(declared(spec, "wallet", []), async (params) => {
       const config = configOf(spec, (params as Bag).config)
-      const items = await render({ db: spec.db ?? db(), config, ...signals(params) })
+      const frame = frameOf(params, spec.db ?? primary() ?? db(), config)
+      const items = await rendering(frame, () => render({ db: spec.db ?? db(), config, ...signals(params) }))
       if (!Array.isArray(items)) throw new TypeError("render of defineWallet must return a list of items")
       return items
     })
@@ -186,9 +208,24 @@ export const jsxRuntime = {
   jsxDEV: (type: unknown, props: unknown): unknown => element(type, (props ?? {}) as Bag),
 }
 
+/** A function in the props becomes the ref of the action it is, and onTap or onResult becomes action. */
+function propsOf(kind: string, props: Bag): Bag {
+  const out: Bag = {}
+  for (const [k, v] of Object.entries(props)) {
+    if (TAPS.includes(k)) {
+      if (v === undefined || v === null) continue
+      if (props.action !== undefined || TAPS.some((t) => t !== k && props[t] !== undefined))
+        throw new TypeError(`<${kind}> takes one of action, onTap and onResult`)
+      out.action = tapOf(v, `<${kind} ${k}>`)
+    } else if (typeof v === "function" && specOf(v) !== undefined) out[k] = tapOf(v, `<${kind} ${k}>`)
+    else out[k] = v
+  }
+  return out
+}
+
 export const part =
   (kind: string) =>
-  ({ children, ...props }: Bag): Node => ({ [NODE]: kind, props, children })
+  ({ children, ...props }: Bag): Node => ({ [NODE]: kind, props: propsOf(kind, props), children })
 
 const BLOCKS: Record<string, string> = {
   Scroll: "scroll",
@@ -203,7 +240,8 @@ const BLOCKS: Record<string, string> = {
   Split: "split",
 }
 
-const PARTS = ["Widget", "Face", "Picture", "Code", "Row", "Button", "Size"]
+const PARTS = ["Widget", "Face", "Picture", "Figure", "Draw", "Code", "Row", "Button", "Size"]
+const PICTURES = new Set(["Picture", "Figure", "Draw"])
 
 export const kindOf = (n: Node): string => n[NODE]
 
@@ -237,10 +275,49 @@ function lists(n: Node, into: Bag, other: (c: Node) => void): void {
   }
 }
 
+function drawOf(props: Bag): Bag {
+  const { paths, ...rest } = props
+  const odd = Object.keys(rest).find((k) => k !== "label")
+  if (odd !== undefined) throw new TypeError(`<Draw> takes paths and label, not ${odd}`)
+  if (!Array.isArray(paths) || paths.length === 0 || paths.length > MAX_PATHS)
+    throw new TypeError(`<Draw> needs 1 to ${MAX_PATHS} paths`)
+  let bytes = 0
+  const out: Bag[] = []
+  for (const p of paths as unknown[]) {
+    if (!isBag(p) || typeof p.d !== "string" || !PATH.test(p.d))
+      throw new TypeError("<Draw>: a path is { d, tone } with d in path commands and numbers on a 256 grid")
+    const other = Object.keys(p).find((k) => k !== "d" && k !== "tone")
+    if (other !== undefined) throw new TypeError(`<Draw>: a path takes d and tone, not ${other}`)
+    if (p.tone !== undefined && (typeof p.tone !== "string" || !TONES.includes(p.tone)))
+      throw new TypeError(`<Draw>: tone is one of ${TONES.join(", ")}; colours come from the palette`)
+    bytes += p.d.length
+    out.push(p.tone === undefined ? { d: p.d } : { d: p.d, tone: p.tone })
+  }
+  if (bytes > MAX_PATH_BYTES) throw new TypeError(`<Draw>: at most ${MAX_PATH_BYTES} bytes of path data`)
+  return { kind: "draw", ...rest, paths: out }
+}
+
+/** The picture of a face from <Picture>, <Figure kind="ring">, <Draw> or an object. */
+export function pictureOf(v: unknown): unknown {
+  if (isPart(v)) {
+    if (!PICTURES.has(v[NODE])) throw new TypeError(`<${v[NODE]}> is not a picture`)
+    const props = leaf(v)
+    if (v[NODE] === "Draw") return drawOf(props)
+    if (v[NODE] === "Figure") {
+      const { kind, ...rest } = props
+      return { kind: "figure", figure: kind, ...rest }
+    }
+    return props
+  }
+  if (isBag(v) && v.kind === undefined && typeof v.icon === "string") return { kind: "icon", ...v }
+  return v
+}
+
 function faceOf(n: Node): Bag {
   const face: Bag = { ...n.props }
+  if (face.picture !== undefined) face.picture = pictureOf(face.picture)
   lists(n, face, (c) => {
-    if (c[NODE] === "Picture") face.picture = leaf(c)
+    if (PICTURES.has(c[NODE])) face.picture = pictureOf(c)
     else if (c[NODE] === "Code") face.code = leaf(c)
     else if (c[NODE] === "Size") {
       const { at, ...words } = c.props
@@ -260,8 +337,10 @@ export function widgetOf(shown: unknown): { definition: unknown; table?: unknown
   if (root === undefined) {
     if (!isBag(shown)) throw new TypeError("render of defineWidget must return a <Widget> or a definition")
     def = { ...shown }
+  } else if (root[NODE] === "Face" && more.length === 0) {
+    def = { face: faceOf(root), blocks: [] }
   } else {
-    if (root[NODE] !== "Widget" || more.length > 0) throw new TypeError("render must return one <Widget>")
+    if (root[NODE] !== "Widget" || more.length > 0) throw new TypeError("render must return one <Widget> or <Face>")
     def = { ...root.props }
     const blocks: unknown[] = []
     for (const c of flat(root.children, "<Widget>")) {

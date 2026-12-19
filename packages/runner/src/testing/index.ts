@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { Message, Reply, Request } from "../wire"
+import { type Message, type Reply, type Request, VERSION } from "../wire"
 
 export type Done = Extract<Message, { kind: "done" }>
 export type Answer = (m: Message) => Reply
@@ -11,7 +11,7 @@ const STACK = 'ulimit -Ss 8176; exec "$0" "$@"'
 const ASKS = new Set(["host", "now", "rand", "checkpoint", "stepBegin"])
 
 export function request(files: Record<string, string>, over: Partial<Request> = {}): Request {
-  return { version: 1, op: "call", entry: "index.ts", fn: "run", files, limits: LIMITS, modules: {}, ...over }
+  return { version: VERSION, op: "call", entry: "index.ts", fn: "run", files, limits: LIMITS, modules: {}, ...over }
 }
 
 export function skill(body: string): Record<string, string> {

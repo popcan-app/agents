@@ -1,17 +1,20 @@
 import { dirname, extname, join, posix, sep } from "node:path"
 import { compileFailure, compileProblems, importsOf, loadable, problemsFrom, sdkNames, writtenAs } from "./compile"
 import { expect, test, tests } from "./expect"
-import { describeModule, fn, invoke, isView } from "./functions"
+import { describeModule, exportName, fn, invoke, isView, isWork, nameAll, specOf } from "./functions"
+import { hooks, locate, type Params, pure } from "./hooks"
 import { lockdown } from "./lockdown"
 import { mkdirSync, writeFileSync } from "./natives"
-import { pageParts, pages, pageTester } from "./pages"
+import { pageComponents, pageParts, pages, pageTester } from "./pages"
 import { cleanPath, resolveEntry, resolveImport } from "./paths"
 import { s } from "./schema"
-import { components, Databases, declaresViews, jsxRuntime, views, widgetTester } from "./views"
+import { components, Databases, declaresViews, isBag, jsxRuntime, views, widgetTester } from "./views"
+import { fetchShim, work } from "./work"
 import { type Channel, clip, Failure, failure, type Message, type Outcome, type Request, type WireError } from "./wire"
 
 const PAGES = "popcan/pages"
-const SDK = new Set(["popcan", "popcan/test", "popcan/widgets", PAGES, "popcan/jsx-runtime", "popcan/jsx-dev-runtime"])
+const WIDGETS = "popcan/widgets"
+const SDK = new Set(["popcan", "popcan/test", WIDGETS, PAGES, "popcan/jsx-runtime", "popcan/jsx-dev-runtime"])
 const FIT = "fit"
 const DEVICE_GLOBALS = ["withApp", "switchTo", "atomic"]
 const MAX_NAME = 200
@@ -19,6 +22,8 @@ const MAX_CHECK_NAME = 80
 const MAX_TESTS = 500
 const MAX_TEXT = 2000
 const HOST_FILE = ".popcan/host.js"
+const INDEX = ["index.tsx", "index.ts"]
+const WRITES = new Set(["db.exec", "db.batch"])
 
 type Done = Omit<Extract<Message, { kind: "done" }>, "kind">
 type Exports = Record<string, unknown>
@@ -28,6 +33,7 @@ export class Session {
   readonly #req: Request
   readonly #root: string
   #views: string[] = []
+  #index: string | undefined
   #databases = new Databases(() => undefined)
   #calls = 0
   #lines = 0
@@ -42,20 +48,54 @@ export class Session {
     const entry = this.#prepare()
     this.#clock()
     await this.#install()
-    const exports = await this.#load(entry)
+    const exports = this.#own(await this.#load(entry))
     const name = this.#req.fn ?? ""
     switch (this.#req.op) {
       case "describe": {
-        const all = await this.#withViews(exports)
+        const all = await this.#all(exports)
         return this.#json({ ...describeModule(all), databases: this.#databases.all }) as Done
       }
       case "call": {
-        const all = Object.hasOwn(exports, name) ? exports : await this.#withViews(exports)
+        const all = Object.hasOwn(exports, name) && !this.#module ? this.#placed(exports) : await this.#all(exports)
         return { value: this.#json(await invoke(all, name, this.#req.params ?? "")) }
       }
       default:
+        if (this.#index === undefined) this.#placed(exports)
+        else await this.#all(this.#own(await this.#load(this.#index)))
         return { outcomes: await this.#tests() }
     }
+  }
+
+  get #module(): boolean {
+    return this.#req.layout === "module"
+  }
+
+  /** A module's index exports its widget as default; it is called by its kind. */
+  #own(exports: Exports): Exports {
+    const kind = (specOf(exports.default)?.view as { kind?: string } | undefined)?.kind
+    if (!this.#module || kind === undefined) return exports
+    const { default: main, ...rest } = exports
+    if (Object.hasOwn(rest, kind)) throw failure("script", `two exports are named ${kind}`)
+    return { ...rest, [kind]: main }
+  }
+
+  #placed(all: Exports): Exports {
+    nameAll(all)
+    locate(this.#req.slug)
+    return all
+  }
+
+  async #all(exports: Exports): Promise<Exports> {
+    const all = await this.#withViews(exports)
+    nameAll(all)
+    const named = new Map<string, Params | undefined>()
+    for (const v of Object.values(all)) {
+      const view = specOf(v)?.view as { kind?: string; name?: string; params?: Params } | undefined
+      if (view?.kind !== "page") continue
+      named.set(view.name ?? (exportName(v) ?? "").replace(/^page_/, ""), view.params)
+    }
+    locate(this.#req.slug, named)
+    return all
   }
 
   async #load(file: string): Promise<Exports> {
@@ -73,7 +113,7 @@ export class Session {
       for (const [name, v] of Object.entries(await this.#load(file))) {
         const base = posix.basename(file, extname(file)).replaceAll(/\W/g, "_")
         const as = name !== "default" ? name : extname(file) === ".mdx" ? `page_${base}` : base
-        if (!isView(v) || out[as] === v) continue
+        if (!(isView(v) || isWork(v)) || out[as] === v) continue
         if (Object.hasOwn(out, as)) throw failure("script", `two exports are named ${clip(as, MAX_NAME)}`)
         out[as] = v
       }
@@ -92,7 +132,9 @@ export class Session {
     const has = (name: string): boolean => Object.hasOwn(files, name)
     const entry = resolveEntry(this.#req.entry ?? "", has)
     const seen = new Set([entry])
-    if (this.#req.op !== "test") {
+    if (this.#module && this.#req.op === "test") this.#index = INDEX.find((n) => n !== entry && has(n))
+    if (this.#index !== undefined) seen.add(this.#index)
+    if (this.#req.op !== "test" || this.#index !== undefined) {
       const dir = dirname(entry) === "." ? "" : `${dirname(entry)}/`
       this.#views = names
         .filter((n) => n !== entry && n.startsWith(dir) && declaresViews(n.slice(dir.length), files[n] ?? ""))
@@ -137,10 +179,17 @@ export class Session {
     const globals: Exports = { step: this.#stepper(), checkpoint, assert: this.#assert.bind(this) }
     const { [FIT]: fit, ...modules } = await this.#modules()
     this.#databases = new Databases(() => modules.db as never)
+    const primary = (): unknown => this.#databases.primary()
+    const context = (params: Record<string, unknown>): Record<string, unknown> => ({
+      db: primary() ?? modules.db,
+      config: isBag(params.config) ? params.config : {},
+    })
     Object.assign(
       sdk,
-      views(() => modules.db),
-      pages(() => modules.db),
+      views(() => modules.db, primary),
+      pages(() => modules.db, primary),
+      work(context),
+      hooks,
       components,
       {
         testPage: pageTester(() => fit),
@@ -161,13 +210,22 @@ export class Session {
       name: "popcan",
       setup(build) {
         for (const name of SDK) {
-          const all = name === PAGES ? { ...sdk, ...pageParts(components) } : sdk
+          const all =
+            name === PAGES
+              ? { ...sdk, ...pageParts(components) }
+              : name === WIDGETS
+                ? { ...sdk, ...pageComponents }
+                : sdk
           const exports = name.startsWith("popcan/jsx-") ? jsxRuntime : { ...all, default: all }
           build.module(name, () => ({ loader: "object", exports }))
         }
       },
     })
-    lockdown((level, args) => this.#log(level, args))
+    const http = modules.http?.fetch as ((url: string, opts?: unknown) => unknown) | undefined
+    lockdown(
+      (level, args) => this.#log(level, args),
+      fetchShim(() => http),
+    )
   }
 
   async #modules(): Promise<Record<string, Exports>> {
@@ -209,6 +267,8 @@ export class Session {
   }
 
   #host(module: string, name: string, args: unknown[]): unknown {
+    if (pure() && (module === "http" || WRITES.has(`${module}.${name}`)))
+      throw failure("capability", `a render only reads; ${module}.${name} belongs in a source or an action`)
     this.#spend(`${module}.${name}`)
     return this.#wire.ask({ kind: "host", module, fn: name, args: args.map((a) => this.#json(a)) }).value ?? null
   }

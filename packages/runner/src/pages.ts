@@ -15,10 +15,13 @@ import {
   widgetOf,
 } from "./views"
 import { PAGE_PARTS } from "./mdx"
+import { frameOf, pageParams, paramsOf, rendering } from "./hooks"
 
 const PAGE = Symbol("popcan.page")
 const LITERAL = Symbol("popcan.literal")
 const MAX_DEPTH = 50
+const MODES = ["document", "qr", "photo"]
+const NAME = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/
 
 type Body = (input: Bag) => unknown
 type Literal = { [LITERAL]: string }
@@ -71,7 +74,7 @@ function md(...parts: unknown[]): unknown[] {
 
 const make = (kind: string, props: Bag): unknown => part(kind)(props)
 
-const components: Bag = Object.fromEntries(PAGE_PARTS.map((name) => [name, part(name)]))
+export const pageComponents: Bag = Object.fromEntries(PAGE_PARTS.map((name) => [name, part(name)]))
 
 /** Children as parts; plain words become text. */
 function inside(v: unknown, where: string, out: Node[] = [], depth = 0): Node[] {
@@ -158,6 +161,14 @@ const BUILD: Record<string, (n: Node) => Bag> = {
   Image: (n) => ({ type: "image", ...leaf(n) }),
   Button: (n) => ({ type: "button", ...buttonOf(n) }),
   Ask: (n) => ({ type: "ask", ...buttonOf(n) }),
+  Capture: (n) => {
+    const { mode, action, label } = leaf(n)
+    const odd = Object.keys(n.props).find((k) => !["mode", "action", "label"].includes(k))
+    if (odd !== undefined) throw new TypeError(`<Capture> takes mode, onResult and label, not ${odd}`)
+    if (!MODES.includes(String(mode))) throw new TypeError(`<Capture> needs mode, one of ${MODES.join(", ")}`)
+    if (typeof action !== "string") throw new TypeError("<Capture> needs onResult, the action that gets the picture")
+    return { type: "capture", mode, action, ...(label === undefined ? {} : { label }) }
+  },
 }
 
 function blocksOf(v: unknown, where: string): Bag[] {
@@ -168,26 +179,51 @@ function blocksOf(v: unknown, where: string): Bag[] {
   })
 }
 
+const captures = (blocks: Bag[]): number =>
+  blocks.reduce(
+    (n, b) =>
+      n +
+      (b.type === "capture" ? 1 : 0) +
+      (Array.isArray(b.tabs) ? b.tabs.reduce((m: number, t: Bag) => m + captures(t.blocks as Bag[]), 0) : 0),
+    0,
+  )
+
 function pageOf(spec: Bag, shown: unknown): Bag {
-  const { title, icon, description } = spec
-  return { title, icon, description, blocks: blocksOf(shown, "the page") }
+  const { icon, description } = spec
+  const blocks = blocksOf(shown, "the page")
+  if (captures(blocks) > 1) throw new TypeError("a page holds at most one <Capture>")
+  return { title: spec.title ?? spec.name, icon, description, blocks }
 }
 
 function checked(input: unknown): Bag {
-  if (!isBag(input) || typeof input.title !== "string" || input.title.trim() === "")
+  if (!isBag(input)) throw new TypeError("definePage needs { title }")
+  if (input.name !== undefined && (typeof input.name !== "string" || !NAME.test(input.name)))
+    throw new TypeError("definePage: name is letters, digits, dashes and underscores")
+  const titled = typeof input.title === "string" && input.title.trim() !== ""
+  if (!titled && (input.title !== undefined || input.name === undefined))
     throw new TypeError("definePage needs { title }")
   if (input.load !== undefined && typeof input.load !== "function")
     throw new TypeError("definePage: load must be a function")
   return input
 }
 
-export function pages(db: () => unknown): Bag {
-  const view = (spec: Bag, render: Body, load?: Body): unknown =>
-    fn(declared(spec, "page", []), async (params) => {
-      const input: Bag = { db: spec.db ?? db(), config: configOf(spec, (params as Bag).config), ...signals(params) }
-      const data = load === undefined ? undefined : await load(input)
-      return pageOf(spec, await render({ ...input, data }))
+export function pages(db: () => unknown, primary: () => unknown): Bag {
+  const view = (spec: Bag, render: Body, load?: Body): unknown => {
+    const declaredParams = paramsOf(spec.params)
+    const described = declared(spec, "page", [])
+    const shape = described.view as Bag
+    if (typeof spec.name === "string") shape.name = spec.name
+    if (declaredParams !== undefined) shape.params = declaredParams
+    return fn(described, async (params) => {
+      const config = configOf(spec, (params as Bag).config)
+      const given = pageParams(declaredParams, (params as Bag).params, String(spec.name ?? spec.title))
+      const input: Bag = { db: spec.db ?? db(), config, ...signals(params), params: given }
+      return rendering(frameOf(params, spec.db ?? primary() ?? db(), config), async () => {
+        const data = load === undefined ? undefined : await load(input)
+        return pageOf(spec, await render({ ...input, data }))
+      })
     })
+  }
   const definePage = (input: unknown): unknown => {
     const spec = checked(input)
     const load = spec.load as Body | undefined
@@ -206,10 +242,10 @@ export function pages(db: () => unknown): Bag {
 
 /** What popcan/pages holds over the rest of the SDK. $ names are what a page file is turned into. */
 export const pageParts = (widgetParts: Bag): Bag => ({
-  ...components,
+  ...pageComponents,
   $md: md,
   $lit: (text: string): Literal => ({ [LITERAL]: text }),
-  $ui: { ...widgetParts, ...components },
+  $ui: { ...widgetParts, ...pageComponents },
 })
 
 type Checking = { page?: (tree: unknown) => unknown }

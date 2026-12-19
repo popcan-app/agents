@@ -1,6 +1,7 @@
 import { readSync, writeSync } from "./natives"
 
-export const VERSION = 1
+export const VERSION = 2
+export const MIN_VERSION = 1
 export const MAX_FRAME = 32 << 20
 
 export type Kind =
@@ -70,6 +71,8 @@ export type Request = {
   rand?: boolean
   run?: boolean
   spec?: LintSpec
+  slug?: string
+  layout?: "skill" | "module"
 }
 
 export type Reply = { value?: unknown; number?: number; skip?: boolean; err?: WireError }
@@ -94,7 +97,19 @@ export type FnSpec = {
     weather?: boolean
     ttl?: number
     config?: Record<string, unknown>
+    name?: string
+    params?: Record<string, string[] | "text">
   }
+  source?: {
+    every: string
+    /** The period in minutes. */
+    minutes: number
+    around?: string
+    window?: "service"
+    retry: "transient" | "none"
+    hosts: string[]
+  }
+  action?: { pays: boolean; hosts: string[] }
 }
 
 export type Database = { file: string; migrations: string[]; tables: Record<string, Record<string, string>> }

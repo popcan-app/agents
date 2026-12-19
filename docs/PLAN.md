@@ -13,7 +13,7 @@
 
 ## Phases
 
-1. Runner with protocol 1, supervisor, tests: done.
+1. Runner with protocol 1, supervisor, tests: done. Protocol 2 (widget modules: sources, actions, hooks, links, capture, drawings): done; the server adopts it in popcan.
 2. Image without a shell, Landlock, attacks against it, licence texts: done.
 3. First release from GitHub Actions: open, waits for the GitHub repository.
 4. Skills with packages of their own (`package.json` and `bun.lock` in the workspace): not started; needs a decision on where installs run, since sessions have no network.

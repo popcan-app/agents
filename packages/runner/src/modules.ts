@@ -2,6 +2,8 @@ import { type Budget, type File, isFunction, isNode, keyOf, member, nameOf, type
 import { isRelative, resolveImport } from "./paths"
 
 const MAX_DEPTH = 32
+const DEFINES: Record<string, string> = { defineWidget: "widget", definePage: "page", defineWallet: "wallet" }
+const WORK = new Set(["source", "action"])
 
 export type Value = { unit: Unit; node: Node } | { space: string }
 
@@ -28,7 +30,7 @@ export class Unit {
     this.file = file
     for (const st of nodes(file.program.body)) this.#statement(st, has)
     for (const [name, impl] of this.fns) {
-      const helper = this.helpers.get(nameOf(impl) ?? "")
+      const helper = this.helpers.get(nameOf(impl) ?? "") ?? this.objects.get(nameOf(impl) ?? "")
       if (helper) this.fns.set(name, helper)
     }
   }
@@ -57,6 +59,7 @@ export class Unit {
       }
       case "ExportDefaultDeclaration": {
         const node = unwrap(st.declaration) ?? (st.declaration as Node)
+        this.#defaultImpl(node)
         const local = nameOf(node) ?? this.#declare(node)[0]
         this.exports.set("default", local === undefined ? { unit: this, node } : { local })
         break
@@ -105,14 +108,36 @@ export class Unit {
       const init = unwrap(d.init)
       if (name === undefined || !init) continue
       names.push(name)
-      const args = nodes(init.arguments)
       if (isFunction(init)) this.helpers.set(name, init)
       else if (init.type === "ObjectExpression") this.objects.set(name, init)
-      else if (init.type === "CallExpression" && this.sdkName(init.callee) === "fn" && args.length > 0) {
-        this.fns.set(name, unwrap(args[1] ?? args[0]) as Node)
+      else if (init.type === "CallExpression") {
+        const impl = this.#impl(init)
+        if (impl) this.fns.set(name, impl)
       }
     }
     return names
+  }
+
+  /** The code a function runs: fn's implementation, a source's or an action's, a view's spec with its render. */
+  #impl(call: Node): Node | undefined {
+    const sdk = this.sdkName(call.callee)
+    const args = nodes(call.arguments)
+    if (sdk === "fn" && args.length > 0) return unwrap(args[1] ?? args[0])
+    if (sdk !== undefined && WORK.has(sdk)) return unwrap(args[1])
+    if (sdk !== undefined && DEFINES[sdk] !== undefined) return unwrap(args[0])
+    return undefined
+  }
+
+  /** A default export is described by its kind in a module's index, by the file's name elsewhere. */
+  #defaultImpl(node: Node): void {
+    if (node.type !== "CallExpression") return
+    const impl = this.#impl(node)
+    if (!impl) return
+    const kind = DEFINES[this.sdkName(node.callee) ?? ""]
+    const base = this.file.name.replace(/^.*\//, "").replace(/\.\w+$/, "")
+    for (const name of ["default", base === "index" ? kind : base]) {
+      if (name !== undefined && !this.fns.has(name)) this.fns.set(name, impl)
+    }
   }
 
   sdkName(callee: unknown): string | undefined {
