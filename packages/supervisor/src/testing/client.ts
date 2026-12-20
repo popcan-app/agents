@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { type Answer, build, Conversation, type Done, frame, runnerBundle } from "@popcan/runner/testing"
 import type { Message, Request } from "@popcan/runner/wire"
-import { CLOSE, DATA, Decoder, encode, MAX_DATA, OPEN } from "../frames"
+import { BUNDLE, CLOSE, DATA, Decoder, encode, MAX_DATA, OPEN } from "../frames"
 
 type Open = { talk: Conversation; ended: (reason: string) => void }
 
@@ -57,12 +57,22 @@ export class Client {
     answer: Answer = () => ({ value: null }),
     timeZone = "",
   ): { id: number; talk: Conversation; result: Promise<Result> } {
+    return this.#start(encode(0, OPEN, new TextEncoder().encode(timeZone)), req, answer)
+  }
+
+  /** A bundle session: the supervisor's own bundler instead of a runner. */
+  bundle(req: unknown): Promise<Result> {
+    return this.#start(encode(0, BUNDLE), req, () => ({ value: null })).result
+  }
+
+  #start(open: Uint8Array, req: unknown, answer: Answer): { id: number; talk: Conversation; result: Promise<Result> } {
     const id = ++this.#next
     const talk = new Conversation(answer, (bytes) => this.#send(id, bytes))
     const { promise, resolve } = Promise.withResolvers<Result>()
     const ended = (reason: string): void => resolve({ messages: talk.messages, done: talk.done, reason })
     this.#sessions.set(id, { talk, ended })
-    this.raw(encode(id, OPEN, new TextEncoder().encode(timeZone)))
+    new DataView(open.buffer).setUint32(0, id)
+    this.raw(open)
     this.#send(id, frame(req))
     return { id, talk, result: promise }
   }

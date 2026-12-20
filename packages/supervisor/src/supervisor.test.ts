@@ -126,13 +126,14 @@ test("a session more than the limit is refused as busy", async () => {
   expect(await own.close()).toBe(0)
 })
 
-function supervise(command: string[], over: { maxSessions?: number; dir?: string } = {}) {
+function supervise(command: string[], over: { maxSessions?: number; dir?: string; bundle?: string[] } = {}) {
   const dir = over.dir ?? mkdtempSync(join(tmpdir(), "supervisor-"))
   const frames: Frame[] = []
   const ended = Promise.withResolvers<string>()
   const decoder = new Decoder()
   const supervisor = new Supervisor({
     command,
+    bundle: over.bundle ?? ["/bin/sh", "-c", "exit 3"],
     dir,
     maxSessions: over.maxSessions ?? 2,
     maxBytes: 512 << 20,

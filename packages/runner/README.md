@@ -44,10 +44,14 @@ With `layout: "module"` the files are one folder `widgets/<slug>/`, sent with pa
 - `definePage({ name, params, render })`: `name` may stand for the title; `params` is `{ key: ["a", "b"] | "text" }`, reported in the view with the name. A call gives `params.params`, checked against them, and render receives them as `params`. `<Capture mode="document" | "qr" | "photo" onResult={action} label? />` is the block `{ type: "capture", mode, action, label? }`, at most one per page; `onResult` must be an `action()` of the module, never a text, and needs the slug.
 - While a render or a page's `load` runs, `http` and the database's `exec` and `batch` are refused before they reach the server. A `call` of a view keeps the session read-only to its end, so work a render leaves running (a promise, a timer, an action it calls) cannot fetch or write after it returns. In the `test` op only the synchronous part is guarded; the server's view sessions give a read-only `db` anyway. `analyze` reads sources, actions and the specs of views (with their render) like `fn`, and a bare `fetch` as `http.fetch`, so needs, mutations and hosts are checked for them too. `lint` reports `fetch` (unless the file binds its own `fetch`) and `http.*` in a render or `load`, written inline or given by name, as errors, and `exec`, `batch` or `run` on a database handle (`db`, `…Db`, `…_db`) as warnings.
 
+## Packages
+
+A request may carry `npm: { imports, code }`: the names a module's lock lets it import and the bundle the supervisor made of them (at most 4 MiB). An import of exactly one of those names reads its namespace from the bundle; the bundle is written to `.popcan/npm.js` and loaded the first time the code imports a package, after the modules are closed, so a package's own code meets the same closed modules as the skill's. Other bare names stay refused, and a name the bundle lacks fails with its name. Without `npm` nothing changes.
+
 ## What it guarantees
 
 - A failure is `done.err` with its kinds, or the number of the host error it came from, so the server gives back its own error and not a copy.
-- The skill imports its own files by relative path and the SDK as `popcan`; any other import written in a file it uses is refused before anything runs.
+- The skill imports its own files by relative path, the SDK as `popcan` and the packages named in `npm.imports`; any other import written in a file it uses is refused before anything runs.
 - The clock and `Math.random` come from the server, and are fixed at zero when it offers none.
 - Printing becomes log messages. Workers are gone; `fetch` is the shim above in sources and actions and fails elsewhere.
 - Hostile sources (nested without end, huge, broken) give an error, never a crash without a `done`.

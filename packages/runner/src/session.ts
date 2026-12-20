@@ -22,6 +22,9 @@ const MAX_CHECK_NAME = 80
 const MAX_TESTS = 500
 const MAX_TEXT = 2000
 const HOST_FILE = ".popcan/host.js"
+const NPM_FILE = ".popcan/npm.js"
+const MAX_NPM = 4 << 20
+const NPM_NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/
 const INDEX = ["index.tsx", "index.ts"]
 const WRITES = new Set(["db.exec", "db.batch"])
 
@@ -37,11 +40,13 @@ export class Session {
   #databases = new Databases(() => undefined)
   #calls = 0
   #lines = 0
+  readonly #npm: ReadonlySet<string>
 
   constructor(wire: Channel, req: Request, root: string) {
     this.#wire = wire
     this.#req = req
     this.#root = root
+    this.#npm = packages(req)
   }
 
   async run(): Promise<Done> {
@@ -151,7 +156,7 @@ export class Session {
       const problems = compileProblems(name, src)
       if (problems.length > 0) throw compileFailure(name, problems)
       for (const spec of importsOf(name, src)) {
-        if (!SDK.has(spec)) seen.add(resolveImport(spec, name, has))
+        if (!SDK.has(spec) && !this.#npm.has(spec)) seen.add(resolveImport(spec, name, has))
       }
     }
     for (const name of seen) this.#write(writtenAs(name), loadable(name, files[name] ?? ""))
@@ -226,11 +231,35 @@ export class Session {
         }
       },
     })
+    this.#packages()
     const http = modules.http?.fetch as ((url: string, opts?: unknown) => unknown) | undefined
     lockdown(
       (level, args) => this.#log(level, args),
       fetchShim(() => http),
     )
+  }
+
+  /** Each import of the lock reads its namespace from the bundle, which is first loaded when the code imports it, after lockdown. */
+  #packages(): void {
+    if (this.#npm.size === 0) return
+    this.#write(NPM_FILE, this.#req.npm?.code ?? "")
+    const file = join(this.#root, NPM_FILE)
+    let all: Promise<Record<string, Exports>> | undefined
+    const load = (): Promise<Record<string, Exports>> =>
+      (all ??= import(file).then((m: { default?: Record<string, Exports> }) => m.default ?? {}))
+    const names = this.#npm
+    Bun.plugin({
+      name: "popcan-npm",
+      setup(build) {
+        for (const name of names) {
+          build.module(name, async () => {
+            const exports = (await load())[name]
+            if (exports === undefined) throw failure("notFound", `the bundle has no ${clip(name, MAX_NAME)}`)
+            return { loader: "object", exports }
+          })
+        }
+      },
+    })
   }
 
   async #modules(): Promise<Record<string, Exports>> {
@@ -384,6 +413,25 @@ export class Session {
     }
     return out
   }
+}
+
+function packages(req: Request): ReadonlySet<string> {
+  const npm = req.npm
+  if (npm === undefined) return new Set()
+  if (!Array.isArray(npm.imports) || typeof npm.code !== "string" || Buffer.byteLength(npm.code) > MAX_NPM)
+    throw failure("tooLarge", "packages")
+  const names = new Set(npm.imports)
+  for (const name of names) {
+    if (
+      typeof name !== "string" ||
+      name.length > 214 ||
+      !NPM_NAME.test(name) ||
+      SDK.has(name) ||
+      name.startsWith("popcan")
+    )
+      throw failure("badPath", "package name")
+  }
+  return names
 }
 
 function shown(v: unknown): string {

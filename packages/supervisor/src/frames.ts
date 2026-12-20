@@ -1,6 +1,7 @@
 export const OPEN = 0
 export const DATA = 1
 export const CLOSE = 2
+export const BUNDLE = 3
 
 export const HEADER = 9
 export const MAX_DATA = 1 << 20

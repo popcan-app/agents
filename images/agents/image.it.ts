@@ -30,6 +30,7 @@ const bare = (flags: string[] = []) =>
   container({ flags: [...flags, "-v", `${BARE}:/bare/runner.js:ro`], args: ["/bare/runner.js"] })
 
 const bodyOf = (body: string) => request({ "index.ts": body })
+const b64 = (s: string): string => Buffer.from(s).toString("base64")
 
 afterAll(() => {
   for (const name of names) docker("rm", "-f", name)
@@ -67,6 +68,22 @@ test("a skill session runs with a read-only root", async () => {
   expect([done?.value, reason]).toEqual([[5, -540], "done"])
   const lint = await client.run(request({ "a.ts": "export const o = { a: 1, a: 2 }" }, { op: "lint" }))
   expect(lint.done?.problems).toHaveLength(1)
+  expect(await client.close()).toBe(0)
+  expect(await new Response(client.process.stderr).text()).toBe("")
+})
+
+test("packages are bundled inside the walls, without a network, and their code never runs", async () => {
+  const { client } = container()
+  const files = {
+    "node_modules/good/package.json": b64('{"name":"good","version":"1.0.0","main":"i.js"}'),
+    "node_modules/good/i.js": b64('for (;;) {}\nexports.hi = () => "hi"\n'),
+  }
+  const ok = await client.bundle({ version: 1, op: "bundle", imports: ["good"], files })
+  expect(ok.reason).toBe("done")
+  expect(String((ok.done?.value as { code?: string } | undefined)?.code)).toContain("hi")
+  const fsUser = { ...files, "node_modules/good/i.js": b64('module.exports = require("node:child_process")') }
+  const refused = await client.bundle({ version: 1, op: "bundle", imports: ["good"], files: fsUser })
+  expect(refused.done?.err?.text).toContain("which a package may not use")
   expect(await client.close()).toBe(0)
   expect(await new Response(client.process.stderr).text()).toBe("")
 })

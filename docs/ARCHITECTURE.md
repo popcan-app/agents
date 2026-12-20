@@ -16,6 +16,10 @@ popcan server ── stdin/stdout of one container ── supervisor ─┬─ r
 4. Host calls are synchronous for the script: the runner blocks on its input until the server answers.
 5. After `done` the process exits. The supervisor kills what is left of its process group, removes the folder and closes the session.
 
+## A bundle
+
+Widget modules may use npm packages, which the server resolves, vets and fetches itself (Popcan's `internal/npmget`). It opens a bundle session (frame type 3) with the packages' files and the names the module imports. The supervisor starts itself with `--start-bundle` under the same stack limit, Landlock and system call filter as a runner, and becomes `supervisor.js --bundle`, which writes the files into its folder and runs `Bun.build` once: one ES module, macros off, no install, no network. Nothing of a package runs here. It refuses a package that imports a closed module (the plan's list, the runner's closed modules and Bun's own), a native addon, WebAssembly over 2 MiB and a bundle over 4 MiB, and answers with the code. The runner gets that code with the names in `npm` and imports only those names from it, after the modules are closed (`src/session.ts`).
+
 `lint`, `checks` and `analyze` parse the sources and never run them. Bun macros would run while a file is parsed, before the modules are closed, so they are off twice: in the transpiler of the runner and by `--no-macros`.
 
 The supervisor holds at most 33 MiB of answers a runner has not read. A script that asks on without reading ends as out of memory instead of filling the container.

@@ -12,13 +12,22 @@ bun --smol supervisor.js [--container] [path to runner.js]
 
 Nine bytes of head, big endian: the session (4), the type (1), the length (4), then at most 1 MiB of data.
 
-| Type    | From the server                            | From the supervisor                  |
-| ------- | ------------------------------------------ | ------------------------------------ |
-| 0 open  | start a session; the data is its time zone |                                      |
-| 1 data  | bytes for the runner                       | bytes from the runner                |
-| 2 close | end the session now                        | it has ended; the data is the reason |
+| Type     | From the server                            | From the supervisor                  |
+| -------- | ------------------------------------------ | ------------------------------------ |
+| 0 open   | start a session; the data is its time zone |                                      |
+| 1 data   | bytes for the runner                       | bytes from the runner                |
+| 2 close  | end the session now                        | it has ended; the data is the reason |
+| 3 bundle | start a bundle session (below)             |                                      |
 
 Reasons: `done` (exit code zero), `crash`, `memory`, `busy` (more than 32 sessions), `failed` (it could not start). Frames of other types and for sessions that are not open are ignored. A frame over the limit ends the supervisor and every session with code 1; a closed input ends them with code 0.
+
+## Bundle sessions
+
+A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `supervisor.js --bundle`) instead of the runner, in a folder of its own and under the same walls. Its data is one frame of the runner's form (four bytes of length, then JSON of at most 32 MiB): `{ version: 1, op: "bundle", imports, files }`, where `imports` are 1 to 40 package names and `files` maps `node_modules/<name>/<path>` to the file in base64 (at most 20,000 files, 24 MiB in all, no package inside another). The answer is one `done`, with `value.code` or `err` (`invalid` for a refusal).
+
+- `Bun.build` makes one ES module whose default export maps each import to its namespace, for Bun, with whitespace and syntax minified and `process.env.NODE_ENV` set to `production`. The same request gives the same bytes in any folder.
+- Macros are off (`--no-macros`, and Bun refuses them in `node_modules` anyway); `--no-install` and `--no-addons` as for a runner. Nothing of a package runs.
+- Refused: an import of `fs`, `child_process`, `net`, `tls`, `dgram`, `worker_threads`, `vm`, `cluster`, `module`, `v8`, `wasi` (with `node:` and subpaths), `bun` and `bun:*`; any other import that is not a file of the tree or a module of Node; a `.node` file; a `.wasm` file over 2 MiB (smaller ones become bytes inside the bundle); a result that is more than one file or over 4 MiB. `tsconfig.json`, `jsconfig.json`, `bunfig.toml` and `.npmrc` of a package are left out.
 
 ## What it guarantees
 

@@ -1,10 +1,11 @@
 import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { CLOSE, DATA, encode, type Frame, MAX_DATA, OPEN } from "./frames"
+import { BUNDLE, CLOSE, DATA, encode, type Frame, MAX_DATA, OPEN } from "./frames"
 import type { Measure } from "./memory"
 
 export type Options = {
   command: string[]
+  bundle: string[]
   dir: string
   maxSessions: number
   maxBytes: number
@@ -45,7 +46,9 @@ export class Supervisor {
 
   async handle({ session, type, data }: Frame): Promise<void> {
     if (type === OPEN) {
-      await this.#open(session, new TextDecoder().decode(data))
+      await this.#open(session, new TextDecoder().decode(data), this.#o.command)
+    } else if (type === BUNDLE) {
+      await this.#open(session, "", this.#o.bundle)
     } else if (type === CLOSE) {
       this.#kill(session)
     } else if (type === DATA) {
@@ -71,7 +74,7 @@ export class Supervisor {
     }
   }
 
-  async #open(id: number, timeZone: string): Promise<void> {
+  async #open(id: number, timeZone: string, command: string[]): Promise<void> {
     if (this.#sessions.has(id)) return
     if (this.#sessions.size >= this.#o.maxSessions) {
       await this.#end(id, "busy")
@@ -79,7 +82,7 @@ export class Supervisor {
     }
     let s: Session
     try {
-      s = this.#spawn(timeZone)
+      s = this.#spawn(timeZone, command)
     } catch {
       await this.#end(id, "failed")
       return
@@ -88,11 +91,11 @@ export class Supervisor {
     void this.#relay(id, s)
   }
 
-  #spawn(timeZone: string): Session {
+  #spawn(timeZone: string, command: string[]): Session {
     const dir = realpathSync(mkdtempSync(join(this.#o.dir, "run-")))
     const tz = /^[A-Za-z0-9_+/-]{0,64}$/.test(timeZone) ? timeZone : ""
     try {
-      const child = Bun.spawn(this.#o.command, {
+      const child = Bun.spawn(command, {
         cwd: dir,
         env: { ...ENV, TMPDIR: dir, TZ: tz },
         stdin: "pipe",

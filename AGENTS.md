@@ -4,12 +4,12 @@ Read [docs/RULES.md](docs/RULES.md) first: the rules of every popcan-app reposit
 
 agents is the runtime Popcan's skills run in: a runner that executes one skill session in Bun, a supervisor that runs many of them side by side, and the image `ghcr.io/popcan-app/agents` with both. It never decides what a script may do: the Popcan server holds the capabilities, the limits and the host functions, and trusts nothing that comes out of here. Its only user is `popcan`, which starts the image and vendors the two bundles for its tests.
 
-Status: the runner (protocol 2, which still takes protocol 1 requests), the supervisor, the image, their tests and the workflows exist. The image workflow publishes `ghcr.io/popcan-app/agents` on every push to main. Agent CLIs, package installs and a mounted workspace do not exist. Run `make check` before considering a change done.
+Status: the runner (protocol 2, which still takes protocol 1 requests), the supervisor, the image, their tests and the workflows exist. The image workflow publishes `ghcr.io/popcan-app/agents` on every push to main. The supervisor also bundles vetted npm packages the server fetched, without a network, and the runner imports them only from that bundle (DECISIONS 14). Agent CLIs, package installs and a mounted workspace do not exist. Run `make check` before considering a change done.
 
 ## Layout
 
 - `packages/runner`: one session: compile, describe, call, test, lint, checks, analyze; `src/testing` drives it in tests
-- `packages/supervisor`: many sessions over one pair of streams, their folders, memory cap and Landlock; `src/testing` holds the client the tests use and a runner without the script-level locks
+- `packages/supervisor`: many sessions over one pair of streams, their folders, memory cap and Landlock, and bundle sessions for packages (`src/bundle.ts`); `src/testing` holds the client the tests use and a runner without the script-level locks
 - `images/agents`: the Dockerfile, `image.it.ts` (attacks against the built image) and the licence texts the image carries
 - `scripts/licences.ts`: collects those texts; `check-fast.sh`, `siblings-refs.sh` and `check-cla.sh` are written by `formula sync`
 - `docs/`: repository documents; both packages have their own `README.md`

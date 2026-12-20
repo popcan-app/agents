@@ -73,7 +73,11 @@ export type Request = {
   spec?: LintSpec
   slug?: string
   layout?: "skill" | "module"
+  npm?: Packages
 }
+
+/** A module's vetted packages: the names its lock lets the code import, and the bundle the server made of them. */
+export type Packages = { imports: string[]; code: string }
 
 export type Reply = { value?: unknown; number?: number; skip?: boolean; err?: WireError }
 
