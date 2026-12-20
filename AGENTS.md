@@ -4,7 +4,7 @@ Read [docs/RULES.md](docs/RULES.md) first: the rules of every popcan-app reposit
 
 agents is the runtime Popcan's skills run in: a runner that executes one skill session in Bun, a supervisor that runs many of them side by side, and the image `ghcr.io/popcan-app/agents` with both. It never decides what a script may do: the Popcan server holds the capabilities, the limits and the host functions, and trusts nothing that comes out of here. Its only user is `popcan`, which starts the image and vendors the two bundles for its tests.
 
-Status: the runner (protocol 2, which still takes protocol 1 requests), the supervisor, the image, their tests and the workflows exist. The image workflow publishes `ghcr.io/popcan-app/agents` on every push to main. The supervisor also bundles vetted npm packages the server fetched, without a network, and the runner imports them only from that bundle (DECISIONS 14). Agent CLIs, package installs and a mounted workspace do not exist. Run `make check` before considering a change done.
+Status: the runner (protocol 2, which still takes protocol 1 requests), the supervisor, the image, their tests and the workflows exist. The image workflow publishes `ghcr.io/popcan-app/agents` on every push to main. The supervisor also bundles vetted npm packages the server fetched, without a network, and the runner imports them only from that bundle (DECISIONS 14). Packages are always on; `npm`, `npx`, `pnpm`, `pnpx` and `yarn` in the image are shims that hand over to Bun or refuse (DECISIONS 15). Agent CLIs, package installs and a mounted workspace do not exist. Run `make check` before considering a change done.
 
 ## Layout
 
@@ -31,5 +31,5 @@ TypeScript scope `@popcan/`; image `ghcr.io/popcan-app/agents`.
 - The bundles are vendored from a commit of this repository: two builds give the same bytes on every machine. Nothing that depends on the clock, a path or the platform may reach them, and Bun stays pinned to one version in `mise.toml`, `package.json` and the Dockerfile.
 - After a session's code starts, the runner uses no function it did not take before: files are read and written through `src/natives.ts`, and nothing new imports `node:fs` directly.
 - A claim about isolation needs an attack in `image.it.ts` that runs without the script-level locks. What is open is listed in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), not left out.
-- The image holds Bun, the libraries it links, the two bundles and licence texts. No shell, no package manager.
+- The image holds Bun, the libraries it links, the two bundles, the shim script and licence texts. No shell and no package manager but Bun: `npm`, `npx`, `pnpm`, `pnpx` and `yarn` are shims to Bun (DECISIONS 15).
 - A bump of Bun changes the version and the digest together, runs `make licences` and `make it`, and updates `NOTICE`.

@@ -4,7 +4,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "bun build src/main.ts --target=bun --minify-syntax --outfile=dist/supervisor.js"
+    "build": "bun build src/main.ts --target=bun --minify-syntax --outfile=dist/supervisor.js && bun build src/shim.ts --target=bun --minify-syntax --outfile=dist/shim.js"
   },
   "devDependencies": {
     "@popcan/runner": "workspace:*"

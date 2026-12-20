@@ -27,7 +27,11 @@ A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `supervisor
 
 - `Bun.build` makes one ES module whose default export maps each import to its namespace, for Bun, with whitespace and syntax minified and `process.env.NODE_ENV` set to `production`. The same request gives the same bytes in any folder.
 - Macros are off (`--no-macros`, and Bun refuses them in `node_modules` anyway); `--no-install` and `--no-addons` as for a runner. Nothing of a package runs.
-- Refused: an import of `fs`, `child_process`, `net`, `tls`, `dgram`, `worker_threads`, `vm`, `cluster`, `module`, `v8`, `wasi` (with `node:` and subpaths), `bun` and `bun:*`; any other import that is not a file of the tree or a module of Node; a `.node` file; a `.wasm` file over 2 MiB (smaller ones become bytes inside the bundle); a result that is more than one file or over 4 MiB. `tsconfig.json`, `jsconfig.json`, `bunfig.toml` and `.npmrc` of a package are left out.
+- Refused: an import that names a module of Node or Bun itself (`events`, `buffer`, `ws`, `bun` and the rest of `builtinModules`), since a pin of one could never load; an import of `fs`, `child_process`, `net`, `tls`, `dgram`, `worker_threads`, `vm`, `cluster`, `module`, `v8`, `wasi` (with `node:` and subpaths), `bun` and `bun:*`; any other import that is not a file of the tree or a module of Node; a `.node` file; a `.wasm` file over 2 MiB (smaller ones become bytes inside the bundle); a result that is more than one file or over 4 MiB. `tsconfig.json`, `jsconfig.json`, `bunfig.toml` and `.npmrc` of a package are left out.
+
+## Shims
+
+`dist/shim.js` (`src/shim.ts`) stands in for `npm`, `npx`, `pnpm`, `pnpx` and `yarn` in the image, where each is a one-line script `#!/usr/local/bin/bun /usr/local/lib/agents/shim.js`. Bun is the only package manager: common commands become Bun's (`npm i <name>` is `bun add`, `npm install` is `bun install`, `npm uninstall` is `bun remove`, `npm run X` and `yarn X` are `bun run X`, `npm test` is `bun test`, `npx`, `pnpx` and `yarn dlx` are `bunx`), and anything else exits with 1 and says to use Bun (DECISIONS 15).
 
 ## What it guarantees
 

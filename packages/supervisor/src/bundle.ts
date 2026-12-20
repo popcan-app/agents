@@ -45,6 +45,11 @@ export function validName(name: string): boolean {
   return name.length <= 214 && NAME.test(name) && !name.startsWith("popcan")
 }
 
+/** Whether a name is a module of Node or Bun: a module may not pin one, since the runtime's own always wins. */
+export function builtin(name: string): boolean {
+  return name === "bun" || name.startsWith("bun:") || BUILTIN.has(name.replace(/^node:/, ""))
+}
+
 /** The package a file of the tree belongs to, or undefined for a path that is not one of a package. */
 export function packageOf(path: string): string | undefined {
   if (
@@ -75,6 +80,7 @@ export function checkRequest(req: BundleRequest): void {
   if (new Set(imports).size !== imports.length) refuse("bundle: an import is named twice")
   for (const name of imports) {
     if (typeof name !== "string" || !validName(name)) refuse(`bundle: ${JSON.stringify(name)} is not a package name`)
+    if (builtin(name)) refuse(`bundle: ${name} is a module of Node or Bun, not a package to pin`)
   }
   const files = Object.entries(req.files ?? {})
   if (files.length > MAX_FILES) refuse("bundle: too many files")
@@ -160,17 +166,20 @@ function shown(log: unknown, dir: string): string {
   return String(log).replaceAll(`${dir}/`, "").replaceAll(dir, "").slice(0, 400)
 }
 
-async function readFrame(): Promise<unknown> {
-  let buf = new Uint8Array()
-  for await (const chunk of Bun.stdin.stream()) {
-    const next = new Uint8Array(buf.length + chunk.length)
-    next.set(buf)
-    next.set(chunk, buf.length)
-    buf = next
-    if (buf.length < 4) continue
-    const size = new DataView(buf.buffer).getUint32(0)
-    if (size > MAX_FRAME) refuse("bundle: frame too large")
-    if (buf.length >= 4 + size) return JSON.parse(new TextDecoder().decode(buf.subarray(4, 4 + size)))
+/** Reads one frame, keeping the chunks and joining them once, so a large request costs its own size and no more. */
+export async function readFrame(input: AsyncIterable<Uint8Array>): Promise<unknown> {
+  const chunks: Uint8Array[] = []
+  let total = 0
+  let size = -1
+  for await (const chunk of input) {
+    chunks.push(chunk)
+    total += chunk.length
+    if (size < 0 && total >= 4) {
+      size = Buffer.concat(chunks, 4).readUInt32BE(0)
+      if (size > MAX_FRAME) refuse("bundle: frame too large")
+    }
+    if (size >= 0 && total >= 4 + size)
+      return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks, total).subarray(4, 4 + size)))
   }
   return refuse("bundle: no request")
 }
@@ -187,7 +196,7 @@ function frame(v: unknown): Uint8Array {
 export async function serve(dir: string): Promise<never> {
   let done: unknown
   try {
-    done = { kind: "done", value: { code: await bundle((await readFrame()) as BundleRequest, dir) } }
+    done = { kind: "done", value: { code: await bundle((await readFrame(Bun.stdin.stream())) as BundleRequest, dir) } }
   } catch (e) {
     const text =
       e instanceof Refusal ? e.message : `bundle: ${String((e as Error | undefined)?.message ?? e).slice(0, MAX_TEXT)}`

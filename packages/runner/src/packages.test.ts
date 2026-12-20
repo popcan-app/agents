@@ -70,6 +70,20 @@ test.each([["popcan"], ["popcan/widgets"], ["../x"], ["Upper"], ["a/b/c"], [""]]
   },
 )
 
+test.each([["bun"], ["events"], ["buffer"], ["punycode"], ["ws"], ["undici"]])(
+  "the package name %s is refused: Bun keeps its own module, so a pin could never load",
+  async (name) => {
+    for (const op of ["call", "describe"] as const) {
+      const done = await run(module("return 1", `import x from ${JSON.stringify(name)}`), {
+        ...npm({ imports: [name] }),
+        op,
+      })
+      expect(done?.err?.kinds).toEqual(["badPath"])
+      expect(done?.err?.text).toContain("module of Node or Bun")
+    }
+  },
+)
+
 test("a bundle over 4 MiB is refused", async () => {
   const done = await run(module("return 1"), npm({ code: `// ${"x".repeat(4 << 20)}` }))
   expect(done?.err?.kinds).toEqual(["tooLarge"])

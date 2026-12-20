@@ -1,4 +1,6 @@
 import { afterAll, expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { request, skill } from "@popcan/runner/testing"
 import { Client, localSupervisor } from "../../packages/supervisor/src/testing/client"
@@ -43,15 +45,44 @@ test("the image holds what it runs and the licences, and starts as nobody", () =
     .split("\n")
   docker("rm", made)
   const programs = list.filter((f) => /(^|\/)s?bin\/.+/.test(f))
-  expect(programs).toEqual(["usr/local/bin/bun"])
+  expect(programs.toSorted()).toEqual(["bun", "npm", "npx", "pnpm", "pnpx", "yarn"].map((p) => `usr/local/bin/${p}`))
   expect(list).toContain("usr/share/doc/agents/licenses/acorn/LICENSE")
   expect(list).toContain("usr/share/doc/agents/licenses/bun/LICENSE.md")
   expect(docker("image", "inspect", "-f", "{{.Config.User}}", IMAGE).text.trim()).toBe("65532:65532")
 })
 
+const shimmed = (tool: string, ...args: string[]) =>
+  Bun.spawnSync([
+    "docker",
+    "run",
+    "--rm",
+    "--network",
+    "none",
+    "--read-only",
+    "--entrypoint",
+    `/usr/local/bin/${tool}`,
+    IMAGE,
+    ...args,
+  ])
+
+test("npm, npx, pnpm, pnpx and yarn are shims that hand over to bun or refuse", () => {
+  const refused = shimmed("npm", "publish")
+  expect(refused.exitCode).toBe(1)
+  expect(refused.stderr.toString()).toContain("npm: Bun is the only package manager")
+  const handed = shimmed("yarn", "missing-script")
+  expect(handed.exitCode).not.toBe(0)
+  expect(handed.stderr.toString()).toContain('Script not found "missing-script"')
+})
+
 test("the bundles in the image are the bundles of this checkout", async () => {
   const [, , supervisor = "", runner = ""] = localSupervisor()
-  for (const [file, local] of Object.entries({ "supervisor.js": supervisor, "runner.js": runner })) {
+  const shim = join(mkdtempSync(join(tmpdir(), "shim-bundle-")), "shim.js")
+  const built = Bun.spawnSync(
+    [process.execPath, "build", "src/shim.ts", "--target=bun", "--minify-syntax", `--outfile=${shim}`],
+    { cwd: join(import.meta.dir, "../../packages/supervisor") },
+  )
+  expect(built.success).toBe(true)
+  for (const [file, local] of Object.entries({ "supervisor.js": supervisor, "runner.js": runner, "shim.js": shim })) {
     const made = docker("create", IMAGE).text.trim()
     const tar = Bun.spawnSync(["docker", "cp", `${made}:/usr/local/lib/agents/${file}`, "-"]).stdout
     docker("rm", made)

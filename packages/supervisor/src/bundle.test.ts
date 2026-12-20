@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { bundle, type BundleRequest, closed, MAX_WASM, packageOf } from "./bundle"
+import { builtin, bundle, type BundleRequest, closed, MAX_WASM, packageOf, readFrame } from "./bundle"
 import { Client, localSupervisor } from "./testing/client"
 
 const dirs: string[] = []
@@ -211,6 +211,50 @@ test.each([
   [Array.from({ length: 41 }, (_, i) => `p${i}`)],
 ])("the imports %j are refused", async (imports) => {
   expect(await refused(req(good, imports))).toContain("bundle:")
+})
+
+test.each(["bun", "events", "buffer", "punycode", "ws", "undici", "node:events"])(
+  "the import %s is refused: it names a module of Node or Bun",
+  async (name) => {
+    const plain = name.replace("node:", "")
+    const files = {
+      [`node_modules/${plain}/package.json`]: '{"main":"i.js"}',
+      [`node_modules/${plain}/i.js`]: "export const x = 1\n",
+    }
+    expect(await refused(req(files, [name]))).toMatch(/module of Node or Bun|not a package name/)
+  },
+)
+
+test("a package the tree holds may share a name with a module of Node, as long as no module pins it", () => {
+  expect(builtin("events") && builtin("bun") && builtin("bun:sqlite") && builtin("node:fs")).toBe(true)
+  expect(["date-fns", "eventemitter3", "@scope/events", "bunyan"].some(builtin)).toBe(false)
+  expect(packageOf("node_modules/events/events.js")).toBe("events")
+})
+
+async function* inChunks(all: Uint8Array) {
+  for (let i = 0; i < all.length; i += 1024) yield all.subarray(i, i + 1024)
+}
+
+async function* tooLarge() {
+  const head = new Uint8Array(4)
+  new DataView(head.buffer).setUint32(0, 0xffffffff)
+  yield head
+  throw new Error("read on")
+}
+
+test("a frame read in many small chunks is joined once", async () => {
+  const body = new TextEncoder().encode(JSON.stringify({ blob: "x".repeat(8 << 20) }))
+  const all = new Uint8Array(4 + body.length)
+  new DataView(all.buffer).setUint32(0, body.length)
+  all.set(body, 4)
+  const started = performance.now()
+  const got = (await readFrame(inChunks(all))) as { blob: string }
+  expect(got.blob.length).toBe(8 << 20)
+  expect(performance.now() - started).toBeLessThan(5000)
+})
+
+test("a frame that announces more than the limit is refused before it is read", async () => {
+  expect(readFrame(tooLarge())).rejects.toThrow("frame too large")
 })
 
 test("an import without files is refused", async () => {

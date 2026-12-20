@@ -4,7 +4,7 @@ import { expect, test, tests } from "./expect"
 import { describeModule, exportName, fn, invoke, isView, isWork, nameAll, specOf } from "./functions"
 import { hooks, locate, onlyViews, type Params, pure } from "./hooks"
 import { lockdown } from "./lockdown"
-import { mkdirSync, writeFileSync } from "./natives"
+import { builtinModules, mkdirSync, writeFileSync } from "./natives"
 import { pageComponents, pageParts, pages, pageTester } from "./pages"
 import { cleanPath, resolveEntry, resolveImport } from "./paths"
 import { s } from "./schema"
@@ -26,6 +26,7 @@ const NPM_FILE = ".popcan/npm.js"
 const MAX_NPM = 4 << 20
 const NPM_NAME = /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/
 const INDEX = ["index.tsx", "index.ts"]
+const BUILTIN = new Set(["bun", ...builtinModules.map((m) => m.replace(/^node:/, ""))])
 const WRITES = new Set(["db.exec", "db.batch"])
 
 type Done = Omit<Extract<Message, { kind: "done" }>, "kind">
@@ -430,6 +431,7 @@ function packages(req: Request): ReadonlySet<string> {
       name.startsWith("popcan")
     )
       throw failure("badPath", "package name")
+    if (BUILTIN.has(name)) throw failure("badPath", `${name} is a module of Node or Bun, not a package`)
   }
   return names
 }

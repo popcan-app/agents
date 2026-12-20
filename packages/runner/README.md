@@ -46,7 +46,7 @@ With `layout: "module"` the files are one folder `widgets/<slug>/`, sent with pa
 
 ## Packages
 
-A request may carry `npm: { imports, code }`: the names a module's lock lets it import and the bundle the supervisor made of them (at most 4 MiB). An import of exactly one of those names reads its namespace from the bundle; the bundle is written to `.popcan/npm.js` and loaded the first time the code imports a package, after the modules are closed, so a package's own code meets the same closed modules as the skill's. Other bare names stay refused, and a name the bundle lacks fails with its name. Without `npm` nothing changes.
+A request may carry `npm: { imports, code }`: the names a module's lock lets it import and the bundle the supervisor made of them (at most 4 MiB). An import of exactly one of those names reads its namespace from the bundle; the bundle is written to `.popcan/npm.js` and loaded the first time the code imports a package, after the modules are closed, so a package's own code meets the same closed modules as the skill's. Other bare names stay refused, and a name the bundle lacks fails with its name. A name of a module of Node or Bun (`events`, `buffer`, `ws`, `bun` and the rest of `builtinModules`) is refused as `badPath`: Bun keeps its own, so such a pin could never load. Without `npm` nothing changes.
 
 ## What it guarantees
 

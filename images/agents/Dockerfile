@@ -18,6 +18,10 @@ RUN set -eu; \
     done; \
     cp -P /usr/lib/libgcc_s.so.1 /usr/lib/libstdc++.so.6* /out/usr/lib/; \
     install -D -m 0111 /usr/local/bin/bun /out/usr/local/bin/bun; \
+    for t in npm npx pnpm pnpx yarn; do \
+      printf '#!/usr/local/bin/bun /usr/local/lib/agents/shim.js\n' > "/out/usr/local/bin/$t"; \
+      chmod 0555 "/out/usr/local/bin/$t"; \
+    done; \
     install -d -m 1777 /out/tmp
 
 FROM scratch
@@ -28,7 +32,7 @@ COPY --from=root /out/ /
 COPY --chmod=0444 LICENSE NOTICE /usr/share/doc/agents/
 COPY images/agents/licenses /usr/share/doc/agents/licenses
 COPY --from=bundles /licenses /usr/share/doc/agents/licenses
-COPY --from=bundles --chmod=0444 /src/packages/runner/dist/runner.js /src/packages/supervisor/dist/supervisor.js /usr/local/lib/agents/
+COPY --from=bundles --chmod=0444 /src/packages/runner/dist/runner.js /src/packages/supervisor/dist/supervisor.js /src/packages/supervisor/dist/shim.js /usr/local/lib/agents/
 USER 65532:65532
 WORKDIR /tmp
 ENTRYPOINT ["/usr/local/bin/bun", "--smol", "/usr/local/lib/agents/supervisor.js", "--container"]
