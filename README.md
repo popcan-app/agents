@@ -5,6 +5,7 @@ The runtime of [Popcan](https://popcan.app)'s skills: small TypeScript programs 
 - [`packages/runner`](packages/runner): runs one session of one skill
 - [`packages/supervisor`](packages/supervisor): runs up to 32 of them over one pair of streams
 - `ghcr.io/popcan-app/agents`: the image with both, for `linux/amd64` and `linux/arm64`
+- `ghcr.io/popcan-app/agents:shell-main`: another image ([`images/shell`](images/shell)), a shell with Bun, Python 3, ripgrep and `tsc` that Popcan gives external agents beside their draft; no skill runs in it
 
 ## Running the image
 
@@ -42,7 +43,7 @@ The server never trusts a session, so none of this grants a script a capability 
 ```sh
 mise install
 mise exec -- make check   # needs popcan-app/formula checked out beside this repository
-mise exec -- make it      # builds the image and attacks it; needs Docker
+mise exec -- make it      # builds the images and attacks them; needs Docker
 ```
 
 ## Licence

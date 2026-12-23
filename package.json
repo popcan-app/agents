@@ -16,7 +16,8 @@
     "test": "bun test",
     "build": "bun run --cwd packages/runner build && bun run --cwd packages/supervisor build",
     "it": "bun test ./images/agents/image.it.ts",
-    "licences": "bun scripts/licences.ts"
+    "it:shell": "bun test ./images/shell/image.it.ts",
+    "licences": "bun scripts/licences.ts && bun scripts/licences-shell.ts"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",

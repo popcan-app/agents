@@ -17,7 +17,7 @@
 2. Image without a shell, Landlock, attacks against it, licence texts: done.
 3. First release from GitHub Actions: open, waits for the GitHub repository.
 4. Skills with packages of their own: the server resolves, vets and fetches them, a bundle session of the supervisor bundles them without a network, and the runner imports them from that bundle only (DECISIONS 14). Off on the server until the owner turns it on.
-5. Agent CLIs in a container: not started; they need network and a workspace, so a different image or at least a different container.
+5. A shell for external agents: a second image, `images/shell` (DECISIONS 16). The agent CLIs themselves stay in containers of popcan and never come here.
 
 ## Follow-ups
 

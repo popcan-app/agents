@@ -3,8 +3,9 @@ FORMULA_DIR ?= ../formula
 
 PLATFORM ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 TAG ?= popcan-agents:dev
+SHELL_TAG ?= popcan-shell:dev
 
-.PHONY: check check-fast install fmt-check lint typecheck test build image it licences fmt formula
+.PHONY: check check-fast install fmt-check lint typecheck test build image shell-image it licences fmt formula
 
 check: fmt-check lint typecheck test build formula
 
@@ -36,8 +37,13 @@ image:
 	@df -h . | tail -1
 	docker buildx build --platform $(PLATFORM) --load -f images/agents/Dockerfile -t $(TAG) .
 
-it: node_modules image
+shell-image:
+	@df -h . | tail -1
+	docker buildx build --platform $(PLATFORM) --load -f images/shell/Dockerfile -t $(SHELL_TAG) .
+
+it: node_modules image shell-image
 	IMAGE=$(TAG) $(BUN) run it
+	SHELL_IMAGE=$(SHELL_TAG) $(BUN) run it:shell
 
 licences: node_modules
 	$(BUN) run licences

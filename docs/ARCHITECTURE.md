@@ -24,6 +24,10 @@ Widget modules may use npm packages, which the server resolves, vets and fetches
 
 The supervisor holds at most 33 MiB of answers a runner has not read. A script that asks on without reading ends as out of memory instead of filling the container.
 
+## The shell image
+
+`images/shell` is a second image and shares nothing with a session. Popcan starts it beside an external agent's own container, with a copy of the agent's draft in `/workspace`, no sign-in, and a way out to the package registry only. It is Alpine with Bun, bash, Python 3 without pip, ripgrep, GNU tar and the pinned `tsc`. The limits, the network and the copying are popcan's (`internal/agentcli/host`); the image only fixes what is inside: user 1000, the shims, and Bun's settings in `/etc/popcan`, which that user cannot change.
+
 ## Who is trusted
 
 The server trusts nothing from here. It checks capabilities, mutations, the number of host calls and every size itself, and stops a session that takes too long by closing it. A script that takes over its own runner can send any message it likes and gains nothing: the SDK already lets it send the same ones.
