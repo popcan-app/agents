@@ -112,3 +112,7 @@ The maintainer asked for a real shell for the agent CLIs Popcan runs, with a lig
 - **Bun's guards are in the image.** `/etc/popcan/.bunfig.toml`, found through `XDG_CONFIG_HOME`: exact versions, `ignoreScripts` (for `trustedDependencies` too), 7 days of release age as Popcan's `npmget`, no telemetry. `image.it.ts` proves the age and the scripts against a registry of its own. A command can still pass other options; what a module may use is decided on the server.
 - **`tsc` is on the `PATH`,** so `tsc`, `bunx tsc` and `npx tsc` all run the pinned compiler. Without it `bunx tsc` would fetch the unrelated package `tsc`. `node` is Bun under that name, for programs that ask for it.
 - **The shims of 15** are the same `shim.js`.
+
+## 17. The shell's decision in popcan is 225 (2026-12-23)
+
+Corrects 16, which names popcan DECISIONS 223: another change took that number first. Popcan pins the shell image by digest in `settings.ShellImage`.
