@@ -26,7 +26,7 @@ The supervisor holds at most 33 MiB of answers a runner has not read. A script t
 
 ## The shell image
 
-`images/shell` is a second image and shares nothing with a session. Popcan starts it beside an external agent's own container, with a copy of the agent's draft in `/workspace`, no sign-in, and a way out to the package registry only. It is Alpine with Bun, bash, Python 3 without pip, ripgrep, GNU tar and the pinned `tsc`. The limits, the network and the copying are popcan's (`internal/agentcli/host`); the image only fixes what is inside: user 1000, the shims, and Bun's settings in `/etc/popcan`, which that user cannot change.
+`images/shell` is a second image and shares nothing with a session. Popcan starts it beside an external agent's own container, with a copy of the agent's draft in `/workspace`, no sign-in, and a way out to the package registry only. It is Alpine with Bun, bash, Python 3 without pip, ripgrep, GNU tar and the pinned `tsc`. The limits, the network and the copying are popcan's (`internal/agentcli/host`); the image only fixes what is inside: user 1000, the shims, Bun's settings in `/etc/popcan`, which that user cannot change, and `hold`, which popcan puts before every command so that nothing takes disk space faster than it can write (DECISIONS 18).
 
 ## Who is trusted
 

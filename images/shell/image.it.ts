@@ -54,6 +54,43 @@ test("bun installs exact versions a week old and runs no script of a package, al
   expect([code, out.trim()]).toEqual([0, '{"pinned":"1.0.0","ran":false}'])
 })
 
+const ALLOCATE = `
+import ctypes, fcntl, os
+fd = os.open("/workspace/f", os.O_RDWR | os.O_CREAT)
+def attempt(name, call):
+    try:
+        call()
+        print(name, "ok")
+    except OSError as e:
+        print(name, e.errno)
+attempt("fallocate", lambda: os.posix_fallocate(fd, 0, 1 << 20))
+attempt("resvsp64", lambda: fcntl.ioctl(fd, 0x4030582A, bytearray(48)))
+attempt("extent size", lambda: fcntl.ioctl(fd, 0x401C5820, bytearray(28)))
+attempt("nice", lambda: os.nice(-1))
+libc = ctypes.CDLL(None, use_errno=True)
+print("io_uring", libc.syscall(425, 1, 0), ctypes.get_errno())
+os.write(fd, b"x" * 4096)
+print("size", os.fstat(fd).st_size)
+`
+
+test("under hold nothing takes disk space without writing it, and no child gets out of that", () => {
+  const command = `hold bash -c 'nice; bash -c "python3 - "' <<'P'\n${ALLOCATE}\nP`
+  expect(shell(command, "-i", "--security-opt", "seccomp=unconfined")).toEqual({
+    code: 0,
+    out: "19\nfallocate 95\nresvsp64 95\nextent size 95\nnice 1\nio_uring -1 38\nsize 4096\n",
+  })
+})
+
+test("hold keeps arguments and exit codes, and its first moments are closed to the user's other processes", () => {
+  expect(shell(`hold bash -c 'echo "$1"; exit 7' x 'a  b'`)).toEqual({ code: 7, out: "a  b\n" })
+  expect(shell("cat /usr/local/lib/agents/hold").out).toContain("Permission denied")
+  const { out } = shell(
+    `sleep 9 & /usr/local/lib/agents/hold -c 'import time; time.sleep(9)' & sleep 1
+     for p in $(jobs -p); do head -c 1 /proc/$p/environ >/dev/null 2>&1 && echo open || echo closed; done`,
+  )
+  expect(out).toBe("open\nclosed\n")
+})
+
 test("the image names its packages and carries their licences", () => {
   const { out } = shell(
     "cat /usr/share/doc/agents/packages.txt; find /usr/share/doc/agents/licenses /usr/local/lib/typescript -type f",

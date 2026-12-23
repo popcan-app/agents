@@ -20,6 +20,7 @@ RUN mkdir -p /usr/local/lib/agents /usr/share/doc/agents/licenses /etc/popcan
 COPY --from=parts /out/typescript /usr/local/lib/typescript
 COPY --from=parts --chmod=0444 /src/packages/supervisor/dist/shim.js /usr/local/lib/agents/shim.js
 COPY --chmod=0444 images/shell/bunfig.toml /etc/popcan/.bunfig.toml
+COPY --chmod=0555 images/shell/hold.py /usr/local/bin/hold
 COPY --chmod=0444 LICENSE NOTICE /usr/share/doc/agents/
 COPY images/agents/licenses images/shell/licenses /usr/share/doc/agents/licenses/
 RUN set -eu; \
@@ -28,6 +29,7 @@ RUN set -eu; \
     rm -rf ensurepip idlelib pydoc_data tkinter turtledemo turtle.py; \
     find . -name __pycache__ -prune -exec rm -rf {} +; \
     rm -f /usr/bin/idle* /usr/bin/pydoc* /usr/local/bin/docker-entrypoint.sh; \
+    install -m 0711 "$(readlink -f /usr/bin/python3)" /usr/local/lib/agents/hold; \
     awk -F: '/^P:/{p=$2} /^V:/{v=$2} /^L:/{l=$2} /^U:/{u=substr($0,3)} /^c:/{c=$2} /^$/{print p, v, "|", l, "|", u, "| aports", c}' \
       /lib/apk/db/installed > /usr/share/doc/agents/packages.txt; \
     for t in npm npx pnpm pnpx yarn; do \

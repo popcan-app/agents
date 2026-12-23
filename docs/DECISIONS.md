@@ -116,3 +116,12 @@ The maintainer asked for a real shell for the agent CLIs Popcan runs, with a lig
 ## 17. The shell's decision in popcan is 225 (2026-12-23)
 
 Corrects 16, which names popcan DECISIONS 223: another change took that number first. Popcan pins the shell image by digest in `settings.ShellImage`.
+
+## 18. `hold` starts what runs in the shell image (2026-12-24)
+
+Amends 16. Popcan guards the host's disk with a watch that samples free space, and `fallocate` takes all of it between two samples: a review took 37 GiB of an ext4 disk in 13 ms (popcan DECISIONS, the entry of the same day).
+
+- **`hold <command>`** installs a system call filter and runs the command at the lowest priority, so that the watch beside it always gets its turn. The filter refuses what takes blocks without writing them: `fallocate`, every `ioctl` of the `X` family (the same call by its XFS names, and extent size hints, with which one byte can take a gigabyte), `io_uring`, which has a `fallocate` of its own, and calls of another architecture. Programs see "not supported" and write as they would on a file system without it.
+- **In the image and not in the engine.** A seccomp profile given to the engine replaces its default one, and Podman takes a path on the host where Docker takes the text. A filter a process gives itself works on both, needs no rights and holds for every child.
+- **It cannot be caught before its filter.** Until then `hold` is a process of the commands' user that may do anything, and one they left behind could take it over with `ptrace` or `/proc/<pid>/mem`. Its interpreter is a copy of Python that can be run but not read, and the kernel closes such a process to others of the same user.
+- **Bun's connections.** Bun 1.4.3 opens up to 64 at once and has no key in `bunfig.toml` for it (`networkConcurrency` was tried and does nothing; only the option `--network-concurrency` works), so Popcan's gateway gives a shell room for them instead.
