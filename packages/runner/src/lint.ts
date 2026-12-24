@@ -22,6 +22,17 @@ const MAX_NODES = 2_000_000
 const VIEWS = new Set(["defineWidget", "definePage", "defineWallet"])
 const PURE = new Set(["render", "load"])
 const WRITES = new Set(["exec", "batch", "run"])
+const BRANCHES: Record<string, string[]> = {
+  IfStatement: ["consequent", "alternate"],
+  ConditionalExpression: ["consequent", "alternate"],
+  LogicalExpression: ["right"],
+  SwitchStatement: ["cases"],
+  ForStatement: ["body"],
+  ForOfStatement: ["body"],
+  ForInStatement: ["body"],
+  WhileStatement: ["body"],
+  DoWhileStatement: ["body"],
+}
 const ASCII = /^[\x20-\x7e]*$/
 const MIN_COMMENTS = 3
 const LINES_PER_COMMENT = 20
@@ -85,6 +96,52 @@ const writer = (object: Node): boolean => {
   return own !== undefined && DB.test(own)
 }
 
+const isState = (v: unknown): boolean => {
+  const n = unwrap(v)
+  return n?.type === "CallExpression" && nameOf(calleeOf(n)) === "useState"
+}
+
+/** Setters of useState called as if they did something, and state a render may skip, which the server then forgets. */
+function stateProblems(file: string, body: Node, budget: Budget): Problem[] {
+  const out: Problem[] = []
+  const setters = new Set<string>()
+  const maybe = new Set<Node>()
+  walk(body, budget, (n) => {
+    const names = unwrap(n.id)
+    if (n.type === "VariableDeclarator" && names?.type === "ArrayPattern" && isState(n.init)) {
+      const setter = nameOf((names.elements as unknown[])[1])
+      if (setter !== undefined) setters.add(setter)
+    }
+    for (const branch of BRANCHES[n.type] ?? [])
+      walk(n[branch], budget, (x) => {
+        if (isState(x)) maybe.add(x)
+        return true
+      })
+    return true
+  })
+  walk(body, budget, (n) => {
+    const call = n.type === "ExpressionStatement" ? unwrap(n.expression) : undefined
+    const callee = call?.type === "CallExpression" ? calleeOf(call) : undefined
+    const name = nameOf(callee) ?? nameOf(member(callee)?.object)
+    if (name !== undefined && setters.has(name))
+      out.push({
+        file,
+        ...position(n),
+        severity: "warning",
+        message: `${name} changes nothing here: it makes a tap, so give what it answers to an action`,
+      })
+    return true
+  })
+  for (const n of maybe)
+    out.push({
+      file,
+      ...position(n),
+      severity: "warning",
+      message: "call useState at the top of render: a value a drawing leaves out is forgotten",
+    })
+  return out
+}
+
 /** What a render or a page's load reaches that is not reading: fetch, http and writes. */
 function impure(file: string, program: Node, budget: Budget): Problem[] {
   const out: Problem[] = []
@@ -93,6 +150,7 @@ function impure(file: string, program: Node, budget: Budget): Problem[] {
   const check = (body: Node): void => {
     if (checked.has(body)) return
     checked.add(body)
+    out.push(...stateProblems(file, body, budget))
     walk(body, budget, (n) => {
       const callee = calleeOf(n)
       if (n.type !== "CallExpression" || !callee) return true

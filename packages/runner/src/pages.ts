@@ -15,7 +15,7 @@ import {
   widgetOf,
 } from "./views"
 import { PAGE_PARTS } from "./mdx"
-import { frameOf, pageParams, paramsOf, rendering } from "./hooks"
+import { frameOf, pageParams, paramsOf, rendering, type States, statesOf } from "./hooks"
 
 const PAGE = Symbol("popcan.page")
 const LITERAL = Symbol("popcan.literal")
@@ -218,9 +218,11 @@ export function pages(db: () => unknown, primary: () => unknown): Bag {
       const config = configOf(spec, (params as Bag).config)
       const given = pageParams(declaredParams, (params as Bag).params, String(spec.name ?? spec.title))
       const input: Bag = { db: spec.db ?? db(), config, ...signals(params), params: given }
-      return rendering(frameOf(params, spec.db ?? primary() ?? db(), config), async () => {
+      const states: States = new Map()
+      return rendering(frameOf(params, spec.db ?? primary() ?? db(), config, states), async () => {
         const data = load === undefined ? undefined : await load(input)
-        return pageOf(spec, await render({ ...input, data }))
+        const page = pageOf(spec, await render({ ...input, data }))
+        return Object.assign(page, statesOf(states))
       })
     })
   }

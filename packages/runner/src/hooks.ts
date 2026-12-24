@@ -1,9 +1,19 @@
 import { exportName, specOf } from "./functions"
 
 type Bag = Record<string, unknown>
+export type StateValue = boolean | number | string
+export type States = Map<string, StateValue>
 export type Params = Record<string, string[] | "text">
 
-export type Frame = { db: unknown; config: Bag; clock?: unknown; weather?: unknown; sources: Bag; state: Bag }
+export type Frame = {
+  db: unknown
+  config: Bag
+  clock?: unknown
+  weather?: unknown
+  sources: Bag
+  state: Bag
+  declared?: States
+}
 
 const KEY = /^[A-Za-z0-9._-]{1,64}$/
 const PARAM = /^[a-z][A-Za-z0-9_]{0,31}$/
@@ -11,7 +21,10 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/
 const PAGE = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$/
 const MAX_PARAMS = 8
 const MAX_CHOICES = 32
-const MAX_STATE = 1024
+const STATE_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/
+const STATE_TEXT = /^[A-Za-z0-9._-]{0,64}$/
+const MAX_STATES = 16
+const MAX_NUMBER = 1e15
 
 const isBag = (v: unknown): v is Bag => typeof v === "object" && v !== null && !Array.isArray(v)
 
@@ -60,7 +73,7 @@ export async function working<T>(run: () => T | Promise<T>): Promise<T> {
   }
 }
 
-export function frameOf(params: unknown, db: unknown, config: Bag): Frame {
+export function frameOf(params: unknown, db: unknown, config: Bag, declared?: States): Frame {
   const p = isBag(params) ? params : {}
   return {
     db,
@@ -69,6 +82,7 @@ export function frameOf(params: unknown, db: unknown, config: Bag): Frame {
     ...(p.weather === undefined ? {} : { weather: p.weather }),
     sources: isBag(p.sources) ? p.sources : {},
     state: isBag(p.state) ? p.state : {},
+    ...(declared === undefined ? {} : { declared }),
   }
 }
 
@@ -132,19 +146,73 @@ export function useWeather(): unknown {
   return f.weather
 }
 
-/** A value the server keeps for this view. The setter answers the tap that stores the next value. */
-export function useState(key: unknown, initial?: unknown): [unknown, (next: unknown) => string] {
-  const f = current("useState")
-  if (typeof key !== "string" || !KEY.test(key))
-    throw new TypeError("useState needs a key of letters, digits, dots, dashes and underscores")
-  const kept = Object.hasOwn(f.state, key) ? f.state[key] : initial
-  const set = (next: unknown): string => {
-    const text = JSON.stringify(next ?? null)
-    if (Buffer.byteLength(text) > MAX_STATE) throw new TypeError(`useState: a value is at most ${MAX_STATE} bytes`)
-    return `state:${key}=${text}`
-  }
-  return [kept, set]
+const SETTER = Symbol("popcan.setter")
+
+function stateValue(v: unknown, what: string): StateValue {
+  const fits =
+    typeof v === "boolean" ||
+    (typeof v === "number" && Math.abs(v) <= MAX_NUMBER) ||
+    (typeof v === "string" && STATE_TEXT.test(v))
+  if (!fits)
+    throw new TypeError(
+      `${what} is true or false, a number up to 1e15, or up to 64 letters, digits, dots, dashes and underscores`,
+    )
+  return v
 }
+
+function stepOf(key: string, by: unknown, bounds: unknown): string {
+  if (bounds !== undefined && !isBag(bounds)) throw new TypeError("useState: step takes the step and { min, max }")
+  const { min, max, ...rest } = bounds ?? {}
+  const odd = Object.keys(rest)[0]
+  if (odd !== undefined) throw new TypeError(`useState: step takes min and max, not ${odd}`)
+  const given = Object.entries({ step: by, min, max }).filter(([k, v]) => k === "step" || v !== undefined)
+  for (const [k, v] of given)
+    if (typeof v !== "number" || !(Math.abs(v) <= MAX_NUMBER))
+      throw new TypeError(`useState: ${k} of a step is a number up to 1e15`)
+  if (by === 0) throw new TypeError("useState: a step of 0 changes nothing")
+  if (min !== undefined && max !== undefined && Number(min) >= Number(max))
+    throw new TypeError("useState: min of a step is under its max")
+  return `state:${key}?${given.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join("&")}`
+}
+
+/**
+ * A value the server keeps for this widget, or for this page and its params. Every way to change it answers the text of
+ * a tap, never a call.
+ */
+export function useState(key: unknown, initial?: unknown): [unknown, unknown] {
+  const f = current("useState")
+  if (f.declared === undefined) throw new TypeError("useState works in a widget or a page, not in the Wallet")
+  if (typeof key !== "string" || !STATE_KEY.test(key))
+    throw new TypeError(
+      "useState needs a key: a letter, then up to 31 letters, digits, dashes and underscores; the server keeps the value under it",
+    )
+  const first = stateValue(initial, `useState: the initial value of ${key}`)
+  if (f.declared.has(key) && f.declared.get(key) !== first)
+    throw new TypeError(`useState: ${key} is used twice with different initial values`)
+  f.declared.set(key, first)
+  if (f.declared.size > MAX_STATES)
+    throw new TypeError(`useState: a widget or a page keeps at most ${MAX_STATES} values`)
+  const kept = Object.hasOwn(f.state, key) ? f.state[key] : undefined
+  const set = (next: unknown): string => {
+    if (typeof next === "function")
+      throw new TypeError(
+        `useState: ${key} is set to a value; to count from the value on the server use step or toggle`,
+      )
+    if (typeof stateValue(next, `useState: ${key}`) !== typeof first)
+      throw new TypeError(`useState: ${key} is a ${typeof first}, as its initial value is`)
+    return `state:${key}=${JSON.stringify(next)}`
+  }
+  const ways =
+    typeof first === "boolean"
+      ? { toggle: () => `state:${key}?toggle` }
+      : typeof first === "number"
+        ? { step: (by: unknown = 1, bounds?: unknown) => stepOf(key, by, bounds) }
+        : {}
+  return [typeof kept === typeof first ? kept : first, Object.assign(set, ways, { [SETTER]: true })]
+}
+
+/** What a view adds to its answer: the values it keeps, by key, with their initial ones. */
+export const statesOf = (declared: States): Bag => (declared.size === 0 ? {} : { state: Object.fromEntries(declared) })
 
 /** The ref a tap calls: slug#name. */
 export function refOf(v: unknown, what: string): string {
@@ -162,6 +230,12 @@ export const useAction = (v: unknown): string => refOf(v, "useAction")
 /** What a tap does: a ref, a link from openPage or a setter, or a text the server checks. */
 export function tapOf(v: unknown, what: string): string {
   if (typeof v === "string") return v
+  if (typeof v === "function" && specOf(v) === undefined)
+    throw new TypeError(
+      SETTER in v
+        ? `${what}: call the setter with the next value, as in action={setOpen(!open)}`
+        : `${what}: a tap is data, not a function; give it an action, openPage(…) or a setter of useState already called`,
+    )
   return refOf(v, what)
 }
 

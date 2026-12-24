@@ -1,5 +1,5 @@
 import { fn, specOf } from "./functions"
-import { actionOf, frameOf, rendering, slugged, tapOf } from "./hooks"
+import { actionOf, frameOf, rendering, slugged, type States, statesOf, tapOf } from "./hooks"
 import type { Database, FnSpec } from "./wire"
 
 const NODE = Symbol("popcan.node")
@@ -173,8 +173,9 @@ export function views(db: () => unknown, primary: () => unknown): { defineWidget
       throw new TypeError(`defineWidget needs sizes, some of ${SIZES.join(", ")}`)
     return fn(declared(spec, "widget", sizes), async (params) => {
       const config = configOf(spec, (params as Bag).config)
-      const frame = frameOf(params, spec.db ?? primary() ?? db(), config)
-      const out: unknown[] = []
+      const states: States = new Map()
+      const frame = frameOf(params, spec.db ?? primary() ?? db(), config, states)
+      const out: Bag[] = []
       for (const size of sizes) {
         const shown = await rendering(frame, () => render({ db: spec.db ?? db(), size, config, ...signals(params) }))
         const made = widgetOf(shown)
@@ -182,7 +183,7 @@ export function views(db: () => unknown, primary: () => unknown): { defineWidget
         if (def.title === undefined && typeof spec.title === "string") def.title = spec.title
         out.push({ size, ...made })
       }
-      return out
+      return out.map((o) => Object.assign(o, statesOf(states)))
     })
   }
   const defineWallet = (input: unknown): unknown => {
@@ -225,7 +226,8 @@ function propsOf(kind: string, props: Bag): Bag {
       if (props.action !== undefined || TAPS.some((t) => t !== k && props[t] !== undefined))
         throw new TypeError(`<${kind}> takes one of action, onTap and onResult`)
       out.action = tapOf(v, `<${kind} ${k}>`)
-    } else if (typeof v === "function" && specOf(v) !== undefined) out[k] = tapOf(v, `<${kind} ${k}>`)
+    } else if (typeof v === "function" && (k === "action" || specOf(v) !== undefined))
+      out[k] = tapOf(v, `<${kind} ${k}>`)
     else out[k] = v
   }
   return out

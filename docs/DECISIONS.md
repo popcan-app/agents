@@ -125,3 +125,13 @@ Amends 16. Popcan guards the host's disk with a watch that samples free space, a
 - **In the image and not in the engine.** A seccomp profile given to the engine replaces its default one, and Podman takes a path on the host where Docker takes the text. A filter a process gives itself works on both, needs no rights and holds for every child.
 - **It cannot be caught before its filter.** Until then `hold` is a process of the commands' user that may do anything, and one they left behind could take it over with `ptrace` or `/proc/<pid>/mem`. Its interpreter is a copy of Python that can be run but not read, and the kernel closes such a process to others of the same user.
 - **Bun's connections.** Bun 1.4.3 opens up to 64 at once and has no key in `bunfig.toml` for it (`networkConcurrency` was tried and does nothing; only the option `--network-concurrency` works), so Popcan's gateway gives a shell room for them instead.
+
+## 19. What useState answers: three closed taps and the values a view keeps (2026-12-24, amends 12)
+
+Decided by the agent; the maintainer may revisit. The server's side is popcan's decision on `state:` taps.
+
+- **Three taps, all text.** `state:<key>=<json>` sets, `state:<key>?toggle` turns a flag over, `state:<key>?step=<by>&min=&max=` counts from the value the server has at that moment, so two quick presses count twice. 12 had only the first, with any JSON up to 1 KiB. A function as the next value is refused: it would be code.
+- **Values are flags, numbers and short words** (64 of `[A-Za-z0-9._-]`), keys at most 32 characters. Every tap then fits the 128 printable characters the kit takes for an action, and a value has one spelling. Lists and free text belong in the module's database.
+- **The initial value is required and gives the type.** A kept value of another type is ignored, so a new version that changes the type starts anew.
+- **A view answers what it keeps** (`state`, only when it called `useState`), because the server cannot tell from the taps alone: a tab that is not drawn has none. A key a render leaves out is forgotten, so `useState` belongs at the top of a render, as in React; `lint` says so.
+- **Still protocol 2.** No request changed its meaning and the new member comes only with a hook whose taps no server took yet.

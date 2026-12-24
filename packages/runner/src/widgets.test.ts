@@ -111,6 +111,7 @@ test("a widget reads its sources, rows and state, and its taps become refs and l
       { label: "Add", action: "scan-docs#save" },
     ],
   })
+  expect([s, m].map((x) => (x as { state?: unknown } | undefined)?.state)).toEqual([{ open: false }, { open: false }])
   expect(m?.definition.face.picture).toEqual({ kind: "figure", figure: "curve", label: "Next", values: [1, 2] })
   expect(hosts(messages).map((x) => x.kind === "host" && `${x.module}.${x.fn}`)).toEqual([
     "db.migrate",
@@ -222,6 +223,110 @@ test("hooks outside a render are refused", async () => {
   expect((await run({ "index.tsx": src }, { op: "describe" })).done?.err?.text).toContain(
     "useState works only inside render",
   )
+})
+
+const stateful = (hook: string, tap: string, page = "<Heading>x</Heading>") => ({
+  "index.tsx": `import { defineWidget, definePage, useState, Face, Button, Row, Heading } from "popcan/widgets"
+export const one = definePage({ name: "one", render() { const [day, setDay] = useState("day", "today"); return <>${page}</> } })
+export default defineWidget({ title: "Cups", sizes: ["s", "m"], render({ size }) {
+  ${hook}
+  return <Face big={String(value)}><Button label="Tap" action={${tap}} /></Face>
+} })`,
+})
+
+type Drawn = { state?: Record<string, unknown>; definition: { face: { big: string; buttons: { action: string }[] } } }
+
+const drawState = async (hook: string, tap: string, state?: unknown) => {
+  const { done } = await run(stateful(hook, tap), { fn: "widget", params: JSON.stringify({ state }) })
+  return { first: (done?.value as Drawn[] | undefined)?.[0], error: done?.err?.text }
+}
+
+const taps: [string, string, string, unknown, string, string][] = [
+  ["a set flag", 'useState("open", false)', "set(!value)", undefined, "false", "state:open=true"],
+  ["a kept flag", 'useState("open", false)', "set(!value)", { open: true }, "true", "state:open=false"],
+  ["a toggle", 'useState("open", false)', "set.toggle()", undefined, "false", "state:open?toggle"],
+  ["a set number", 'useState("n", 0)', "set(value + 1.5)", { n: 2 }, "2", "state:n=3.5"],
+  ["a step", 'useState("n", 0)', "set.step()", undefined, "0", "state:n?step=1"],
+  [
+    "a bounded step",
+    'useState("n", 3)',
+    "set.step(-1, { max: 8, min: 0 })",
+    undefined,
+    "3",
+    "state:n?step=-1&min=0&max=8",
+  ],
+  ["a set word", 'useState("tab", "day")', 'set("week")', { tab: "month" }, "month", 'state:tab="week"'],
+  ["an empty word", 'useState("tab", "")', 'set("")', undefined, "", 'state:tab=""'],
+  ["a value of another type", 'useState("open", false)', "set(true)", { open: 4 }, "false", "state:open=true"],
+  ["a key it does not name", 'useState("open", false)', "set(true)", { shut: true }, "false", "state:open=true"],
+]
+
+test.each(taps)("%s becomes a tap", async (_, hook, tap, state, big, action) => {
+  const { first, error } = await drawState(`const [value, set] = ${hook}`, tap, state)
+  expect(error).toBeUndefined()
+  expect(first?.definition.face).toMatchObject({ big, buttons: [{ label: "Tap", action }] })
+  expect(Object.keys(first?.state ?? {})).toHaveLength(1)
+})
+
+const badStates: [string, string, string, RegExp][] = [
+  ["no initial value", 'useState("a")', "set(1)", /initial value of a is true or false/],
+  ["an object", 'useState("a", {})', "set(1)", /initial value of a/],
+  ["free text", 'useState("a", "two words")', 'set("b")', /initial value of a/],
+  ["a key with a dot", 'useState("a.b", 1)', "set(1)", /needs a key/],
+  ["a key like __proto__", 'useState("__proto__", 1)', "set(1)", /needs a key/],
+  ["a long key", 'useState("a".repeat(33), 1)', "set(1)", /needs a key/],
+  ["another type", 'useState("a", 1)', "set(true)", /a is a number/],
+  ["a function", 'useState("a", 1)', "set((n) => n + 1)", /use step or toggle/],
+  ["no number", 'useState("a", 1)', "set(NaN)", /true or false, a number/],
+  ["a step of nothing", 'useState("a", 1)', "set.step(0)", /changes nothing/],
+  ["bounds the wrong way", 'useState("a", 1)', "set.step(1, { min: 3, max: 3 })", /under its max/],
+  ["an unknown bound", 'useState("a", 1)', "set.step(1, { most: 3 })", /not most/],
+  ["a setter not called", 'useState("a", 1)', "set", /call the setter/],
+  ["a closure", 'useState("a", 1)', "() => set(2)", /a tap is data/],
+]
+
+test.each(badStates)("useState refuses %s", async (_, hook, tap, why) => {
+  expect((await drawState(`const [value, set] = ${hook}`, tap)).error).toMatch(why)
+})
+
+const many = (n: number) => `const value = Array.from({ length: ${n} }, (_, i) => useState("k" + i, i)[0]).length`
+
+test("a widget keeps at most 16 values, and one initial value for each", async () => {
+  expect(Object.keys((await drawState(many(16), 'useState("k0", 0)[1](1)')).first?.state ?? {})).toHaveLength(16)
+  expect((await drawState(many(17), '"x#y"')).error).toContain("at most 16 values")
+  const bySize = 'const [value, set] = useState("n", size === "s" ? 1 : 2)'
+  expect((await drawState(bySize, "set(1)")).error).toContain("different initial values")
+})
+
+test("a page tells the values it keeps, and the Wallet keeps none", async () => {
+  const files = stateful("const value = 1", '"x#y"', "<Heading>{day}</Heading>")
+  const params = '{"state":{"day":"monday"}}'
+  expect((await run(files, { fn: "one", params })).done?.value).toEqual({
+    title: "one",
+    blocks: [{ type: "heading", level: 2, text: "monday" }],
+    state: { day: "today" },
+  })
+  const wallet = {
+    "index.tsx": `import { defineWallet, useState } from "popcan/widgets"
+export default defineWallet({ render: () => [{ key: useState("a", 1)[0] }] })`,
+  }
+  expect((await run(wallet, { fn: "wallet" })).done?.err?.text).toContain("not in the Wallet")
+})
+
+test("lint names setters that do nothing and state a render may skip", async () => {
+  const hook = `const [value, set] = useState("a", 1)
+  set(2)
+  set.step(1)
+  const more = value > 1 ? useState("b", 1)[0] : 0
+  if (value) { useState("c", 1) }`
+  const { done } = await run(stateful(hook, "set(3)"), { op: "lint" })
+  const found = done?.problems?.map((p) => [p.line, p.message.slice(0, 20)])
+  expect(found).toEqual([
+    [5, "set changes nothing "],
+    [6, "set changes nothing "],
+    [7, "call useState at the"],
+    [8, "call useState at the"],
+  ])
 })
 
 const badSpecs: [string, string, RegExp][] = [
