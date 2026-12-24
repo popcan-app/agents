@@ -34,6 +34,6 @@ test("a process cannot give itself another size or parent by its name", () => {
 })
 
 test("measures a live process", () => {
-  expect(measureProcesses([process.pid]).get(process.pid)).toBeGreaterThan(1 << 20)
-  expect(measureProcesses([]).size).toBe(0)
+  expect(measureProcesses([process.pid]).bytes.get(process.pid)).toBeGreaterThan(1 << 20)
+  expect(measureProcesses([]).bytes.size).toBe(0)
 })

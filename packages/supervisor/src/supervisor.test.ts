@@ -14,7 +14,7 @@ import { join } from "node:path"
 import { request, skill } from "@popcan/runner/testing"
 import { CLOSE, DATA, Decoder, encode, type Frame, OPEN } from "./frames"
 import { landlockAbi, SIGNALS_ABI } from "./landlock"
-import { measureProcesses } from "./memory"
+import { type Measure, measureProcesses } from "./memory"
 import { Supervisor } from "./supervisor"
 import { Client, localSupervisor } from "./testing/client"
 
@@ -126,7 +126,10 @@ test("a session more than the limit is refused as busy", async () => {
   expect(await own.close()).toBe(0)
 })
 
-function supervise(command: string[], over: { maxSessions?: number; dir?: string; bundle?: string[] } = {}) {
+function supervise(
+  command: string[],
+  over: { maxSessions?: number; dir?: string; bundle?: string[]; measure?: Measure } = {},
+) {
   const dir = over.dir ?? mkdtempSync(join(tmpdir(), "supervisor-"))
   const frames: Frame[] = []
   const ended = Promise.withResolvers<string>()
@@ -138,7 +141,7 @@ function supervise(command: string[], over: { maxSessions?: number; dir?: string
     maxSessions: over.maxSessions ?? 2,
     maxBytes: 512 << 20,
     everyMs: 50,
-    measure: measureProcesses,
+    measure: over.measure ?? measureProcesses,
     send: (bytes) => {
       for (const f of decoder.push(bytes)) {
         frames.push(f)
@@ -212,6 +215,38 @@ test("a child the script started dies with the session", async () => {
   s.supervisor.stop()
   rmSync(s.dir, { recursive: true })
 })
+
+test("processes are looked at only while a session or a stray is left", async () => {
+  let looks = 0
+  let strays = 0
+  const s = supervise(["/bin/sleep", "0.3"], {
+    measure: () => {
+      looks++
+      return { bytes: new Map(), strays }
+    },
+  })
+  await Bun.sleep(1000)
+  expect(looks).toBe(0)
+  await s.supervisor.handle(open(1))
+  await Bun.sleep(150)
+  expect(looks).toBeGreaterThan(0)
+  strays = 1
+  await s.ended
+  await Bun.sleep(1500)
+  let before = looks
+  await Bun.sleep(300)
+  expect(looks).toBeGreaterThan(before)
+  strays = 0
+  await Bun.sleep(1500)
+  before = looks
+  await Bun.sleep(300)
+  expect(looks).toBe(before)
+  await s.supervisor.handle(open(2))
+  await Bun.sleep(150)
+  expect(looks).toBeGreaterThan(before)
+  s.supervisor.stop()
+  rmSync(s.dir, { recursive: true })
+}, 10_000)
 
 test("a session that cannot start ends as failed", async () => {
   const gone = supervise(["/bin/sh"], { dir: "/nonexistent" })

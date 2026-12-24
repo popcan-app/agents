@@ -36,7 +36,7 @@ A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `supervisor
 ## What it guarantees
 
 - Every session gets a new folder, removed when it ends, and an environment of five fixed names with nothing of the supervisor's.
-- A session above 512 MiB of resident memory is killed within about 50 ms. With `--container` this counts the processes it started as well.
+- A session above 512 MiB of resident memory is killed within about 50 ms. With `--container` this counts the processes it started as well, and kills what outlives a session. Nothing is looked at while no session is open: the checks stop after 20 in a row that found no process left over.
 - Ending a session kills its process group; with `--container`, also every process that has no session left.
 - A slow reader slows the sessions down; output is never collected without bound. A session that leaves more than 33 MiB of its input unread ends as `memory`.
 - A session starts with a stack limit of 8 MiB, whatever the supervisor inherited.

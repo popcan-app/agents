@@ -19,17 +19,18 @@ type Session = { child: Child; dir: string; unread: number; reason: "done" | "cr
 
 const MAX_UNREAD = 33 << 20
 const FRAME_COST = 1 << 10
+const QUIET_LOOKS = 20
 
 const ENV = { BUN_JSC_useTailCalls: "0", DO_NOT_TRACK: "1", PATH: "" }
 
 export class Supervisor {
   readonly #o: Options
   readonly #sessions = new Map<number, Session>()
-  readonly #timer: ReturnType<typeof setInterval>
+  #timer: ReturnType<typeof setInterval> | undefined
+  #quiet = 0
 
   constructor(o: Options) {
     this.#o = o
-    this.#timer = setInterval(() => this.#weigh(), o.everyMs)
   }
 
   get size(): number {
@@ -37,7 +38,7 @@ export class Supervisor {
   }
 
   stop(): void {
-    clearInterval(this.#timer)
+    this.#rest()
     for (const s of this.#sessions.values()) {
       kill(s.child.pid)
       remove(s.dir)
@@ -88,6 +89,8 @@ export class Supervisor {
       return
     }
     this.#sessions.set(id, s)
+    this.#quiet = 0
+    this.#timer ??= setInterval(() => this.#weigh(), this.#o.everyMs)
     void this.#relay(id, s)
   }
 
@@ -138,9 +141,16 @@ export class Supervisor {
     if (s) kill(s.child.pid)
   }
 
+  #rest(): void {
+    clearInterval(this.#timer)
+    this.#timer = undefined
+  }
+
   #weigh(): void {
     const sessions = [...this.#sessions.values()]
-    const bytes = this.#o.measure(sessions.map((s) => s.child.pid))
+    const { bytes, strays } = this.#o.measure(sessions.map((s) => s.child.pid))
+    this.#quiet = sessions.length === 0 && strays === 0 ? this.#quiet + 1 : 0
+    if (this.#quiet >= QUIET_LOOKS) this.#rest()
     for (const s of sessions) {
       if ((bytes.get(s.child.pid) ?? 0) <= this.#o.maxBytes) continue
       s.reason = "memory"

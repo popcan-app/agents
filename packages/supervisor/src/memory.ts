@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs"
 
-export type Measure = (pids: number[]) => Map<number, number>
+export type Measured = { bytes: Map<number, number>; strays: number }
+export type Measure = (pids: number[]) => Measured
 
 type Status = { parent: number; bytes: number }
 
@@ -20,20 +21,22 @@ function status(pid: number): Status | undefined {
   }
 }
 
-export function measureProcesses(pids: number[]): Map<number, number> {
-  if (process.platform === "linux") return new Map(pids.map((pid) => [pid, status(pid)?.bytes ?? 0]))
-  if (pids.length === 0) return new Map()
+export function measureProcesses(pids: number[]): Measured {
+  if (process.platform === "linux")
+    return { bytes: new Map(pids.map((pid) => [pid, status(pid)?.bytes ?? 0])), strays: 0 }
+  if (pids.length === 0) return { bytes: new Map(), strays: 0 }
   const ps = Bun.spawnSync(["/bin/ps", "-o", "pid=,rss=", "-p", pids.join(",")])
   const rows = ps.stdout.toString().trim().split("\n")
-  return new Map(
+  const bytes = new Map(
     rows.map((row) => {
       const [pid = 0, kib = 0] = row.trim().split(/\s+/).map(Number)
       return [pid, kib * 1024]
     }),
   )
+  return { bytes, strays: 0 }
 }
 
-export function measureContainer(pids: number[]): Map<number, number> {
+export function measureContainer(pids: number[]): Measured {
   const all = new Map<number, Status>()
   for (const name of readdirSync("/proc")) {
     const s = /^\d+$/.test(name) ? status(Number(name)) : undefined
@@ -47,7 +50,7 @@ export function measureContainer(pids: number[]): Map<number, number> {
       continue
     }
   }
-  return out
+  return { bytes: out, strays: orphans.length }
 }
 
 export function attribute(
