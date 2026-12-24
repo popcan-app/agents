@@ -18,11 +18,21 @@ popcan server ── stdin/stdout of one container ── supervisor ─┬─ r
 
 ## A bundle
 
-Widget modules may use npm packages, which the server resolves, vets and fetches itself (Popcan's `internal/npmget`). It opens a bundle session (frame type 3) with the packages' files and the names the module imports. The supervisor starts itself with `--start-bundle` under the same stack limit, Landlock and system call filter as a runner, and becomes `supervisor.js --bundle`, which writes the files into its folder and runs `Bun.build` once: one ES module, macros off, no install, no network. Nothing of a package runs here. It refuses a package that imports a closed module (the plan's list, the runner's closed modules and Bun's own), a native addon, WebAssembly over 2 MiB and a bundle over 4 MiB, and answers with the code. The runner gets that code with the names in `npm` and imports only those names from it, after the modules are closed (`src/session.ts`).
+Widget modules may use npm packages, which the server resolves, vets and fetches itself (Popcan's `internal/npmget`). It opens a bundle session (frame type 3) with the packages' files and the names the module imports. The supervisor starts it under the same stack limit, Landlock and system call filter as a runner, and it becomes `bundler.js` (`src/bundler.ts`), which writes the files into its folder and runs `Bun.build` once: one ES module, macros off, no install, no network. Nothing of a package runs here. It refuses a package that imports a closed module (the plan's list, the runner's closed modules and Bun's own), a native addon, WebAssembly over 2 MiB and a bundle over 4 MiB, and answers with the code. The runner gets that code with the names in `npm` and imports only those names from it, after the modules are closed (`src/session.ts`).
 
 `lint`, `checks` and `analyze` parse the sources and never run them. Bun macros would run while a file is parsed, before the modules are closed, so they are off twice: in the transpiler of the runner and by `--no-macros`.
 
 The supervisor holds at most 33 MiB of answers a runner has not read. A script that asks on without reading ends as out of memory instead of filling the container.
+
+## A shared page
+
+A page for visitors is one React file with server functions, `packages/supervisor/testdata/booking.tsx` for one. A bundle session with `op: "page"` cuts it in two without running it (`src/split.ts`, `src/scope.ts`) and bundles the browser half with the React files that came along. The browser half starts at the component and takes only the declarations that lead from it; a server function on the way becomes a call by its name. The server half starts at the exported server functions and databases, stays source, and runs in the runner like a skill, with `server`, `s`, `bookings` and `defineDatabase` from `popcan/public` (`packages/runner/src/public.ts`).
+
+- Nothing is taken out of a finished bundle: what the component does not lead to is never written into the browser half. A name the scope analysis misses would be missing in the page, not sent with it.
+- Refused with its line: a use of anything that leads to `popcan/public` in the component, a literal object of which the component reads only some members, re-exports, imports of other files, `import()`, `require`, code and `let` at the top of the file, React in a server function.
+- What the component uses itself is sent. A value both halves use is listed in `shared`, so that the owner can be told.
+
+`src/split.test.ts` puts a mark into every place only the server has and looks for it in the page. Nothing opens such a session for visitors yet.
 
 ## The shell image
 

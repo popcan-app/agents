@@ -32,7 +32,7 @@ COPY --from=root /out/ /
 COPY --chmod=0444 LICENSE NOTICE /usr/share/doc/agents/
 COPY images/agents/licenses /usr/share/doc/agents/licenses
 COPY --from=bundles /licenses /usr/share/doc/agents/licenses
-COPY --from=bundles --chmod=0444 /src/packages/runner/dist/runner.js /src/packages/supervisor/dist/supervisor.js /src/packages/supervisor/dist/shim.js /usr/local/lib/agents/
+COPY --from=bundles --chmod=0444 /src/packages/runner/dist/runner.js /src/packages/supervisor/dist/supervisor.js /src/packages/supervisor/dist/bundler.js /src/packages/supervisor/dist/shim.js /usr/local/lib/agents/
 USER 65532:65532
 WORKDIR /tmp
 ENTRYPOINT ["/usr/local/bin/bun", "--smol", "/usr/local/lib/agents/supervisor.js", "--container"]

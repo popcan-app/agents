@@ -7,6 +7,7 @@ import { lockdown } from "./lockdown"
 import { builtinModules, mkdirSync, writeFileSync } from "./natives"
 import { pageComponents, pageParts, pages, pageTester } from "./pages"
 import { cleanPath, resolveEntry, resolveImport } from "./paths"
+import { publicParts } from "./public"
 import { s } from "./schema"
 import { components, Databases, declaresViews, isBag, jsxRuntime, views, widgetTester } from "./views"
 import { fetchShim, work } from "./work"
@@ -14,7 +15,8 @@ import { type Channel, clip, Failure, failure, type Message, type Outcome, type 
 
 const PAGES = "popcan/pages"
 const WIDGETS = "popcan/widgets"
-const SDK = new Set(["popcan", "popcan/test", WIDGETS, PAGES, "popcan/jsx-runtime", "popcan/jsx-dev-runtime"])
+const PUBLIC = "popcan/public"
+const SDK = new Set(["popcan", PUBLIC, "popcan/test", WIDGETS, PAGES, "popcan/jsx-runtime", "popcan/jsx-dev-runtime"])
 const FIT = "fit"
 const DEVICE_GLOBALS = ["withApp", "switchTo", "atomic"]
 const MAX_NAME = 200
@@ -217,6 +219,7 @@ export class Session {
     }
     Object.assign(sdk, modules, globals)
     Object.assign(globalThis, globals)
+    const pageServer = { ...publicParts(() => modules.calendar), defineDatabase: this.#databases.define }
     Bun.plugin({
       name: "popcan",
       setup(build) {
@@ -226,7 +229,9 @@ export class Session {
               ? { ...sdk, ...pageParts(components) }
               : name === WIDGETS
                 ? { ...sdk, ...pageComponents }
-                : sdk
+                : name === PUBLIC
+                  ? pageServer
+                  : sdk
           const exports = name.startsWith("popcan/jsx-") ? jsxRuntime : { ...all, default: all }
           build.module(name, () => ({ loader: "object", exports }))
         }

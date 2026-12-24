@@ -9,14 +9,20 @@ type Open = { talk: Conversation; ended: (reason: string) => void }
 
 export type Result = { messages: Message[]; done: Done | undefined; reason: string }
 
+const PACKAGE = join(import.meta.dir, "../..")
+
 let bundle: string | undefined
 
+function built(): string {
+  if (bundle !== undefined) return bundle
+  const dir = mkdtempSync(join(tmpdir(), "supervisor-bundle-"))
+  build(PACKAGE, join(dir, "bundler.js"), "src/bundler.ts")
+  bundle = build(PACKAGE, join(dir, "supervisor.js"))
+  return bundle
+}
+
 export function localSupervisor(runner = runnerBundle()): string[] {
-  bundle ??= build(
-    join(import.meta.dir, "../.."),
-    join(mkdtempSync(join(tmpdir(), "supervisor-bundle-")), "supervisor.js"),
-  )
-  return [process.execPath, "--smol", bundle, runner]
+  return [process.execPath, "--smol", built(), runner]
 }
 
 export class Client {

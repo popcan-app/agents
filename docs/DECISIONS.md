@@ -145,3 +145,14 @@ Decided by the maintainer: agents work with JavaScript and TypeScript through Bu
 - **It can be run but not read** (mode 0711), so it needs no copy of an interpreter to be closed to the user's other processes before its filter holds.
 - **It fails closed.** A Go program starts with several threads. When a command has used up the container's processes, `hold` may not start any more, and the watch ends when it cannot go on. Popcan then removes the shell and gives the next command a new one; what that command changed is lost.
 - **`fuzz` stays off** in `formula.toml`: the program reads its own arguments and what the kernel writes, nothing an agent wrote.
+
+## 21. A page is split by what goes in, in the bundler's own file (2026-12-25, amends 14)
+
+Decided by the agent; the maintainer may revisit. A trial: popcan's side and the numbers are its DECISIONS 278, and nothing is served to visitors yet.
+
+- **Reachability on the source, not tree shaking.** The browser half is written from the declarations the component leads to. A bundler that drops dead code decides the other way round and keeps what it cannot prove dead.
+- **Strict where a leak is likely, with the line.** The component may not touch anything that leads to `popcan/public` but a server function. It may not read some members of a literal object, a list or a class, because visitors would get the others too. At the top of the file stand only imports, consts, functions, classes and types, so no statement can change a value behind the split.
+- **Not covered:** a private value the component uses as a whole, or gets out of a call or a condition. It is sent; if the server uses it too, its name is in `shared`.
+- **The bundler is a file of its own,** `bundler.js`. With the parser inside `supervisor.js` every session of a skill started 3 to 5 ms later, since each one starts from that file.
+- **React comes with the request,** as packages do, and is only a dev dependency here, for the tests. The image does not grow by it.
+- **No `schedule` yet.** `popcan/public` has `server`, `s`, `bookings` and `defineDatabase`; `bookings` asks the host for a module `calendar`, which no server offers yet.

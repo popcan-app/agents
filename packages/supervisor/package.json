@@ -4,9 +4,15 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "build": "bun build src/main.ts --target=bun --minify-syntax --outfile=dist/supervisor.js && bun build src/shim.ts --target=bun --minify-syntax --outfile=dist/shim.js"
+    "build": "bun build src/main.ts --target=bun --minify-syntax --outfile=dist/supervisor.js && bun build src/bundler.ts --target=bun --minify-syntax --outfile=dist/bundler.js && bun build src/shim.ts --target=bun --minify-syntax --outfile=dist/shim.js"
+  },
+  "dependencies": {
+    "@sveltejs/acorn-typescript": "1.0.13",
+    "acorn": "8.19.2"
   },
   "devDependencies": {
-    "@popcan/runner": "workspace:*"
+    "@popcan/runner": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

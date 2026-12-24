@@ -4,7 +4,8 @@ Copyright 2026 Jonas Danila
 The code of this repository is licensed under the Apache License 2.0 (see
 LICENSE). The parts listed below keep their own licences.
 
-packages/runner/dist/runner.js, the bundle this repository builds, contains:
+packages/runner/dist/runner.js and packages/supervisor/dist/bundler.js, which this
+repository builds, contain:
 
   acorn 8.19.2                          MIT   https://github.com/acornjs/acorn
   @sveltejs/acorn-typescript 1.0.13     MIT   https://github.com/sveltejs/acorn-typescript

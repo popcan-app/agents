@@ -55,11 +55,11 @@ export class Conversation {
   }
 }
 
-export function build(main: string, to: string): string {
-  const made = Bun.spawnSync(
-    [process.execPath, "build", "src/main.ts", "--target=bun", "--minify-syntax", `--outfile=${to}`],
-    { cwd: main, stderr: "pipe" },
-  )
+export function build(main: string, to: string, entry = "src/main.ts"): string {
+  const made = Bun.spawnSync([process.execPath, "build", entry, "--target=bun", "--minify-syntax", `--outfile=${to}`], {
+    cwd: main,
+    stderr: "pipe",
+  })
   if (!made.success) throw new Error(made.stderr.toString())
   return to
 }

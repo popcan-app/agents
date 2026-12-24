@@ -1,6 +1,5 @@
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { serve } from "./bundle"
 import { Decoder } from "./frames"
 import { confine, landlockAbi, SIGNALS_ABI } from "./landlock"
 import { limitStack } from "./libc"
@@ -13,17 +12,15 @@ const MAX_BYTES = 512 << 20
 const CHECK_EVERY_MS = 50
 const RUNNER_FLAGS = ["--smol", "--no-macros", "--no-install", "--no-addons"]
 const START = "--start"
-const START_BUNDLE = "--start-bundle"
-const BUNDLE = "--bundle"
 const CONTAINER = "--container"
 
-function start(program: string[]): never {
+function start(program: string): never {
   limitStack()
   if (landlockAbi() > 0) {
     confine({
       [process.cwd()]: "own",
       [process.execPath]: "run",
-      [dirname(program[0] ?? "")]: "read",
+      [dirname(program)]: "read",
       "/lib": "run",
       "/lib64": "run",
       "/usr/lib": "run",
@@ -31,19 +28,19 @@ function start(program: string[]): never {
     })
   }
   closeCalls()
-  process.execve?.(process.execPath, [process.execPath, ...RUNNER_FLAGS, ...program], process.env)
+  process.execve?.(process.execPath, [process.execPath, ...RUNNER_FLAGS, program], process.env)
   throw new Error("the session did not start")
 }
 
-function command(program: string[], first: string): string[] {
-  if (process.platform === "linux") return [process.execPath, "--smol", import.meta.path, first, ...program]
+function command(program: string): string[] {
+  if (process.platform === "linux") return [process.execPath, "--smol", import.meta.path, START, program]
   return [
     "/bin/sh",
     "-c",
     'ulimit -Ss 8176; exec /usr/bin/env -u PWD -u OLDPWD -u SHLVL -u _ "$0" "$@"',
     process.execPath,
     ...RUNNER_FLAGS,
-    ...program,
+    program,
   ]
 }
 
@@ -59,8 +56,8 @@ async function supervise(runner: string, container: boolean): Promise<void> {
   const out = Bun.stdout.writer()
   let last = Promise.resolve()
   const supervisor = new Supervisor({
-    command: command([runner], START),
-    bundle: command([import.meta.path, BUNDLE], START_BUNDLE),
+    command: command(runner),
+    bundle: command(join(dirname(import.meta.path), "bundler.js")),
     dir: tmpdir(),
     maxSessions: MAX_SESSIONS,
     maxBytes: MAX_BYTES,
@@ -88,9 +85,7 @@ async function supervise(runner: string, container: boolean): Promise<void> {
 }
 
 const args = process.argv.slice(2)
-if (args[0] === START) start([args[1] ?? ""])
-if (args[0] === START_BUNDLE) start(args.slice(1))
-if (args[0] === BUNDLE) await serve(process.cwd())
+if (args[0] === START) start(args[1] ?? "")
 const container = args[0] === CONTAINER
 const runner = args[container ? 1 : 0] ?? join(dirname(import.meta.path), "runner.js")
 await supervise(runner, container)

@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs"
 import { builtinModules } from "node:module"
 import { dirname, join, posix } from "node:path"
+import { CALL, type Halves, split, SplitError } from "./split"
 
 export const BUNDLE_VERSION = 1
 export const MAX_FILES = 20_000
@@ -34,6 +35,8 @@ const CLOSED = new Set([
 const BUILTIN = new Set(builtinModules.map((m) => m.replace(/^node:/, "")))
 
 export type BundleRequest = { version: number; op: "bundle"; imports: string[]; files: Record<string, string> }
+
+export type PageRequest = { version: number; op: "page"; source: string; files: Record<string, string> }
 
 export class Refusal extends Error {}
 
@@ -82,7 +85,11 @@ export function checkRequest(req: BundleRequest): void {
     if (typeof name !== "string" || !validName(name)) refuse(`bundle: ${JSON.stringify(name)} is not a package name`)
     if (builtin(name)) refuse(`bundle: ${name} is a module of Node or Bun, not a package to pin`)
   }
-  const files = Object.entries(req.files ?? {})
+  checkFiles(req.files)
+}
+
+function checkFiles(tree: Record<string, string>): void {
+  const files = Object.entries(tree ?? {})
   if (files.length > MAX_FILES) refuse("bundle: too many files")
   for (const [path, data] of files) {
     if (packageOf(path) === undefined)
@@ -91,12 +98,9 @@ export function checkRequest(req: BundleRequest): void {
   }
 }
 
-/** Writes the packages into dir and bundles the imports into one ES module whose default export maps each import to its namespace. */
-export async function bundle(req: BundleRequest, dir: string): Promise<string> {
-  checkRequest(req)
-  const root = join(dir, ROOT)
+function place(files: Record<string, string>, root: string): void {
   let total = 0
-  for (const [path, data] of Object.entries(req.files)) {
+  for (const [path, data] of Object.entries(files)) {
     if (SKIPPED.has(posix.basename(path))) continue
     const bytes = Buffer.from(data, "base64")
     total += bytes.length
@@ -105,6 +109,13 @@ export async function bundle(req: BundleRequest, dir: string): Promise<string> {
     mkdirSync(dirname(to), { recursive: true })
     writeFileSync(to, bytes)
   }
+}
+
+/** Writes the packages into dir and bundles the imports into one ES module whose default export maps each import to its namespace. */
+export async function bundle(req: BundleRequest, dir: string): Promise<string> {
+  checkRequest(req)
+  const root = join(dir, ROOT)
+  place(req.files, root)
   for (const name of req.imports) {
     if (!Object.keys(req.files).some((p) => p.startsWith(`${MODULES}${name}/`))) refuse(`bundle: ${name} has no files`)
   }
@@ -123,13 +134,7 @@ export async function bundle(req: BundleRequest, dir: string): Promise<string> {
     define: { "process.env.NODE_ENV": '"production"' },
     plugins: [vet],
   })
-  if (!out.success)
-    refuse(
-      `bundle: ${out.logs
-        .slice(0, MAX_LOGS)
-        .map((l) => shown(l, dir))
-        .join("; ")}`,
-    )
+  built(out, dir)
   for (const [file, input] of Object.entries(out.metafile?.inputs ?? {})) {
     for (const i of input.imports) {
       if (!i.external) continue
@@ -145,6 +150,76 @@ export async function bundle(req: BundleRequest, dir: string): Promise<string> {
   const code = (await out.outputs[0]?.text()) ?? ""
   if (Buffer.byteLength(code) > MAX_OUTPUT) refuse("bundle: the bundle is larger than 4 MiB")
   return code
+}
+
+function built(out: Bun.BuildOutput, dir: string): void {
+  if (out.success) return
+  const logs = out.logs.slice(0, MAX_LOGS).map((l) => shown(l, dir))
+  refuse(`bundle: ${logs.join("; ")}`)
+}
+
+const JSX = "/** @jsxRuntime automatic @jsxImportSource react */"
+const START = `import { createElement } from "react"
+import { createRoot } from "react-dom/client"
+import Page from "./page.tsx"
+createRoot(document.getElementById("root")).render(createElement(Page))
+`
+const CLIENT = `export const ${CALL} = (name) => async (input) => {
+  const answer = await fetch("call/" + name, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input ?? {}),
+  })
+  if (!answer.ok) throw new Error("call failed: " + answer.status)
+  return answer.json()
+}
+`
+
+/** Splits a page and bundles its browser half with React, whose files come with the request. The server half stays source. */
+export async function buildPage(req: PageRequest, dir: string): Promise<Halves> {
+  if (req.version !== BUNDLE_VERSION || req.op !== "page" || typeof req.source !== "string")
+    refuse("bundle: protocol version")
+  checkFiles(req.files)
+  const halves = halve(req.source)
+  const root = join(dir, ROOT)
+  mkdirSync(root, { recursive: true })
+  place(req.files, root)
+  writeFileSync(join(root, "page.tsx"), JSX + halves.browser)
+  writeFileSync(join(root, "client.js"), CLIENT)
+  writeFileSync(join(root, ENTRY), START)
+  const out = await Bun.build({
+    entrypoints: [join(root, ENTRY)],
+    root,
+    target: "browser",
+    format: "esm",
+    throw: false,
+    metafile: true,
+    packages: "bundle",
+    env: "disable",
+    sourcemap: "none",
+    minify: true,
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [vet],
+  })
+  built(out, dir)
+  for (const input of Object.values(out.metafile?.inputs ?? {})) {
+    const open = input.imports.find((i) => i.external)
+    if (open) refuse(`bundle: the page imports ${open.original ?? open.path}, which is not in its packages`)
+  }
+  if (out.outputs.length !== 1 || out.outputs[0]?.kind !== "entry-point")
+    refuse("bundle: the page needs files beside its code")
+  const browser = (await out.outputs[0]?.text()) ?? ""
+  if (Buffer.byteLength(browser) > MAX_OUTPUT) refuse("bundle: the page is larger than 4 MiB")
+  return { ...halves, browser }
+}
+
+function halve(source: string): Halves {
+  try {
+    return split(source)
+  } catch (e) {
+    if (e instanceof SplitError) return refuse(`page: ${e.message}`)
+    throw e
+  }
 }
 
 const vet: Bun.BunPlugin = {
@@ -196,7 +271,9 @@ function frame(v: unknown): Uint8Array {
 export async function serve(dir: string): Promise<never> {
   let done: unknown
   try {
-    done = { kind: "done", value: { code: await bundle((await readFrame(Bun.stdin.stream())) as BundleRequest, dir) } }
+    const req = (await readFrame(Bun.stdin.stream())) as BundleRequest | PageRequest
+    const value = req.op === "page" ? await buildPage(req, dir) : { code: await bundle(req, dir) }
+    done = { kind: "done", value }
   } catch (e) {
     const text =
       e instanceof Refusal ? e.message : `bundle: ${String((e as Error | undefined)?.message ?? e).slice(0, MAX_TEXT)}`

@@ -1,6 +1,6 @@
 # @popcan/supervisor
 
-Runs many sessions over one pair of streams, each a process of its own. The build is a single file, `dist/supervisor.js`.
+Runs many sessions over one pair of streams, each a process of its own. The build is `dist/supervisor.js` and, beside it, `dist/bundler.js` for bundle sessions.
 
 ```sh
 bun --smol supervisor.js [--container] [path to runner.js]
@@ -23,11 +23,26 @@ Reasons: `done` (exit code zero), `crash`, `memory`, `busy` (more than 32 sessio
 
 ## Bundle sessions
 
-A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `supervisor.js --bundle`) instead of the runner, in a folder of its own and under the same walls. Its data is one frame of the runner's form (four bytes of length, then JSON of at most 32 MiB): `{ version: 1, op: "bundle", imports, files }`, where `imports` are 1 to 40 package names and `files` maps `node_modules/<name>/<path>` to the file in base64 (at most 20,000 files, 24 MiB in all, no package inside another). The answer is one `done`, with `value.code` or `err` (`invalid` for a refusal).
+A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `dist/bundler.js`) instead of the runner, in a folder of its own and under the same walls. Its data is one frame of the runner's form (four bytes of length, then JSON of at most 32 MiB): `{ version: 1, op: "bundle", imports, files }`, where `imports` are 1 to 40 package names and `files` maps `node_modules/<name>/<path>` to the file in base64 (at most 20,000 files, 24 MiB in all, no package inside another). The answer is one `done`, with `value.code` or `err` (`invalid` for a refusal).
 
 - `Bun.build` makes one ES module whose default export maps each import to its namespace, for Bun, with whitespace and syntax minified and `process.env.NODE_ENV` set to `production`. The same request gives the same bytes in any folder.
 - Macros are off (`--no-macros`, and Bun refuses them in `node_modules` anyway); `--no-install` and `--no-addons` as for a runner. Nothing of a package runs.
 - Refused: an import that names a module of Node or Bun itself (`events`, `buffer`, `ws`, `bun` and the rest of `builtinModules`), since a pin of one could never load; an import of `fs`, `child_process`, `net`, `tls`, `dgram`, `worker_threads`, `vm`, `cluster`, `module`, `v8`, `wasi` (with `node:` and subpaths), `bun` and `bun:*`; any other import that is not a file of the tree or a module of Node; a `.node` file; a `.wasm` file over 2 MiB (smaller ones become bytes inside the bundle); a result that is more than one file or over 4 MiB. `tsconfig.json`, `jsconfig.json`, `bunfig.toml` and `.npmrc` of a package are left out.
+
+### Pages
+
+`{ version: 1, op: "page", source, files }` splits one React file (at most 512 KiB) and builds its browser half. `files` holds `react`, `react-dom` and `scheduler` as above. The answer's value:
+
+| Field       | What it is                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| `browser`   | an ES module for the browser that draws into `#root` and calls `POST call/<name>` with the input |
+| `server`    | the source of the server half, for the runner as `index.ts`, on the lines of the page            |
+| `meta`      | `meta`, which must be written out                                                                |
+| `functions` | the names a visitor can call                                                                     |
+| `bookings`  | the options of each `bookings()` the server half uses                                            |
+| `shared`    | the names of values both halves hold                                                             |
+
+A refusal starts with `page:` and the line and column. What decides is in docs/ARCHITECTURE.md.
 
 ## Shims
 

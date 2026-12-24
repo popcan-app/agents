@@ -1,9 +1,10 @@
 import { afterAll, expect, test } from "bun:test"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { request, skill } from "@popcan/runner/testing"
 import { Client, localSupervisor } from "../../packages/supervisor/src/testing/client"
+import { booking, pageRequest } from "../../packages/supervisor/src/testing/page"
 
 const IMAGE = process.env.IMAGE ?? "popcan-agents:dev"
 const BARE = join(import.meta.dir, "../../packages/supervisor/src/testing/bare.js")
@@ -82,7 +83,13 @@ test("the bundles in the image are the bundles of this checkout", async () => {
     { cwd: join(import.meta.dir, "../../packages/supervisor") },
   )
   expect(built.success).toBe(true)
-  for (const [file, local] of Object.entries({ "supervisor.js": supervisor, "runner.js": runner, "shim.js": shim })) {
+  const bundler = join(dirname(supervisor), "bundler.js")
+  for (const [file, local] of Object.entries({
+    "supervisor.js": supervisor,
+    "bundler.js": bundler,
+    "runner.js": runner,
+    "shim.js": shim,
+  })) {
     const made = docker("create", IMAGE).text.trim()
     const tar = Bun.spawnSync(["docker", "cp", `${made}:/usr/local/lib/agents/${file}`, "-"]).stdout
     docker("rm", made)
@@ -117,6 +124,16 @@ test("packages are bundled inside the walls, without a network, and their code n
   expect(refused.done?.err?.text).toContain("which a package may not use")
   expect(await client.close()).toBe(0)
   expect(await new Response(client.process.stderr).text()).toBe("")
+})
+
+test("a page is split and built inside the walls", async () => {
+  const { client } = container()
+  const { done, reason } = await client.bundle(pageRequest(booking))
+  expect(reason).toBe("done")
+  const page = done?.value as { browser: string; functions: string[] } | undefined
+  expect(page?.functions).toEqual(["freeTimes", "book"])
+  expect(page?.browser).not.toContain("Europe/Berlin")
+  expect(await client.close()).toBe(0)
 })
 
 test("memory is capped for the whole process tree", async () => {
