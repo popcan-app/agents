@@ -11,6 +11,9 @@ import (
 
 func main() {
 	code, err := run(os.Args[1:])
+	if err == nil {
+		os.Exit(code)
+	}
 	fmt.Fprintln(os.Stderr, "hold:", err)
 	os.Exit(code)
 }
@@ -19,6 +22,11 @@ func run(args []string) (int, error) {
 	switch {
 	case len(args) == 0:
 		return 1, errors.New("no command")
+	case args[0] == "--sync" && len(args) == 2:
+		if err := watch.Serve(args[1], os.Stdin, os.Stdout); err != nil {
+			return 1, err
+		}
+		return 0, nil
 	case args[0] != "--watch":
 		return 1, hold.Exec(args)
 	}
@@ -26,7 +34,7 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	disk, err := watch.Open(folder)
+	disk, err := watch.Open(folder, "/proc/self/exe", "--sync", folder)
 	if err != nil {
 		return 1, err
 	}

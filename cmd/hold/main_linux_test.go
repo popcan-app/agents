@@ -3,11 +3,19 @@ package main
 import (
 	"errors"
 	"math"
+	"os"
 	"strconv"
 	"testing"
 
 	"github.com/popcan-app/agents/internal/watch"
 )
+
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "--sync" {
+		main()
+	}
+	os.Exit(m.Run())
+}
 
 func TestRun(t *testing.T) {
 	t.Parallel()

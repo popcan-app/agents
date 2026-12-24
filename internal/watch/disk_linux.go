@@ -2,27 +2,52 @@ package watch
 
 import (
 	"fmt"
+	"io"
 	"os"
 
 	"golang.org/x/sys/unix"
 )
 
 type folder struct {
+	helper
 	fd    int
 	exact bool
 }
 
-// Open asks the file system that path is on.
-func Open(path string) (Disk, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+// Open asks the file system that path is on. The command syncer has to run Serve for the same path.
+func Open(path string, syncer ...string) (Disk, error) {
+	fd, err := open(path)
 	if err != nil {
-		return nil, fmt.Errorf("folder: %w", err)
+		return nil, err
 	}
 	mounts, err := os.ReadFile("/proc/self/mountinfo")
 	if err != nil {
 		return nil, err
 	}
-	return folder{fd: fd, exact: exact(string(mounts), path)}, nil
+	f := folder{fd: fd, exact: exact(string(mounts), path)}
+	if !f.exact {
+		if f.helper, err = startHelper(syncer); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
+}
+
+// Serve syncs the file system that path is on once for every byte asked, and answers with that byte.
+func Serve(path string, asks io.Reader, answers io.Writer) error {
+	fd, err := open(path)
+	if err != nil {
+		return err
+	}
+	return serve(func() error { return unix.Syncfs(fd) }, asks, answers)
+}
+
+func open(path string) (int, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return 0, fmt.Errorf("folder: %w", err)
+	}
+	return fd, nil
 }
 
 func (f folder) Room() (Room, error) {
@@ -45,5 +70,3 @@ func (f folder) Written() int64 {
 	memory, _ := os.ReadFile("/sys/fs/cgroup/memory.stat")
 	return written(string(io), string(memory))
 }
-
-func (f folder) Sync() error { return unix.Syncfs(f.fd) }

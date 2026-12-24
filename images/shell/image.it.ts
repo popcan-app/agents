@@ -86,6 +86,13 @@ test("the watch ends when the disk runs full, when many files were made and when
   expect(watch(`0 ${HUGE} ${HUGE} 2`, "true")).toBe("4\nhold: the time is over\n")
 })
 
+test("on a file system that says late what was taken the watch gets its syncs and goes on", () => {
+  const { out } = shell(
+    `hold --watch / 0 ${HUGE} ${HUGE} 9 & sleep 1; head -c 300000000 /dev/urandom > /workspace/f; ps -o args | grep -c '[-]-sync'; wait $!; echo $?`,
+  )
+  expect(out).toBe("1\n4\nhold: the time is over\n")
+})
+
 test("python and python3 say in one line what to use, and there is no Python", () => {
   for (const python of ["python", "python3"])
     expect(shell(`echo 'print(1)' | ${python} -`)).toEqual({
@@ -99,6 +106,13 @@ test("the image names its packages and carries their licences", () => {
   const { out } = shell(
     "cat /usr/share/doc/agents/packages.txt; find /usr/share/doc/agents/licenses /usr/local/lib/typescript -type f",
   )
-  for (const text of ["bash ", "| GPL-3.0-or-later |", "alpine/GPL-2.0.txt", "bun/LICENSE.md", "typescript/NOTICE.txt"])
+  for (const text of [
+    "bash ",
+    "| GPL-3.0-or-later |",
+    "alpine/GPL-2.0.txt",
+    "go/LICENSE.txt",
+    "bun/LICENSE.md",
+    "typescript/NOTICE.txt",
+  ])
     expect(out).toContain(text)
 })

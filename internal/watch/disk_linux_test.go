@@ -6,9 +6,19 @@ import (
 	"testing"
 )
 
+func TestMain(m *testing.M) {
+	if len(os.Args) == 3 && os.Args[1] == "--sync" {
+		if Serve(os.Args[2], os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
 func TestADeletedFileThatIsOpenCounts(t *testing.T) {
 	dir := t.TempDir()
-	d, err := Open(dir)
+	d, err := Open(dir, os.Args[0], "--sync", dir)
 	if err != nil {
 		t.Fatal(err)
 	}
