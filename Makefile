@@ -1,13 +1,14 @@
 BUN ?= bun
+GO ?= go
 FORMULA_DIR ?= ../formula
 
 PLATFORM ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 TAG ?= popcan-agents:dev
 SHELL_TAG ?= popcan-shell:dev
 
-.PHONY: check check-fast install fmt-check lint typecheck test build image shell-image it licences fmt formula
+.PHONY: check check-fast install fmt-check lint typecheck test build cross vuln image shell-image it licences fmt formula
 
-check: fmt-check lint typecheck test build formula
+check: fmt-check lint typecheck test build cross formula
 
 check-fast: node_modules
 	bash scripts/check-fast.sh
@@ -20,18 +21,29 @@ install: node_modules
 
 fmt-check: node_modules
 	$(BUN) run fmt:check
+	golangci-lint fmt --diff ./...
 
 lint: node_modules
 	$(BUN) run lint
+	GOOS=linux golangci-lint run ./...
 
 typecheck: node_modules
 	$(BUN) run typecheck
 
 test: node_modules
 	$(BUN) test
+	$(GO) test -race ./...
 
 build: node_modules
 	$(BUN) run build
+
+cross:
+	GOOS=linux GOARCH=amd64 $(GO) vet ./...
+	GOOS=linux GOARCH=arm64 $(GO) vet ./...
+
+vuln:
+	$(GO) mod verify
+	govulncheck ./...
 
 image:
 	@df -h . | tail -1
@@ -50,6 +62,7 @@ licences: node_modules
 
 fmt: node_modules
 	$(BUN) run fmt
+	golangci-lint fmt ./...
 
 formula:
 	@if command -v formula >/dev/null 2>&1; then formula check "$(CURDIR)"; \

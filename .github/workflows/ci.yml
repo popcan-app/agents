@@ -54,9 +54,25 @@ jobs:
             ~/.cache/go-build
             ~/go/pkg/mod
             ~/.bun/install/cache
-          key: deps-${{ runner.os }}-${{ hashFiles('agents/bun.lock', 'formula/go.sum') }}
+          key: deps-${{ runner.os }}-${{ hashFiles('agents/bun.lock', 'agents/go.sum', 'formula/go.sum') }}
           restore-keys: deps-${{ runner.os }}-
       - run: mise exec -- make check
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: agents
+          persist-credentials: false
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          working_directory: agents
+      - run: mise exec -- make vuln
 
   cla:
     name: Contributor agreement
