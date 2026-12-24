@@ -4,12 +4,13 @@ Read [docs/RULES.md](docs/RULES.md) first: the rules of every popcan-app reposit
 
 agents is the runtime Popcan's skills run in: a runner that executes one skill session in Bun, a supervisor that runs many of them side by side, and the image `ghcr.io/popcan-app/agents` with both. The tags `shell-*` of the same package are another image, a shell for external agents. It never decides what a script may do: the Popcan server holds the capabilities, the limits and the host functions, and trusts nothing that comes out of here. Its only user is `popcan`, which starts the image and vendors the two bundles for its tests.
 
-Status: the runner (protocol 2, which still takes protocol 1 requests), the supervisor, the image, their tests and the workflows exist. The image workflow publishes `ghcr.io/popcan-app/agents` on every push to main. The supervisor also bundles vetted npm packages the server fetched, without a network, and the runner imports them only from that bundle (DECISIONS 14). Packages are always on; `npm`, `npx`, `pnpm`, `pnpx` and `yarn` in the image are shims that hand over to Bun or refuse (DECISIONS 15). A second image from `images/shell` gives external agents a shell with Bun, Python and `tsc` beside their draft (DECISIONS 16). Agent CLIs do not run here. Run `make check` before considering a change done.
+Status: the runner (protocol 2, which still takes protocol 1 requests), the supervisor, the image, their tests and the workflows exist. The image workflow publishes `ghcr.io/popcan-app/agents` on every push to main. The supervisor also bundles vetted npm packages the server fetched, without a network, and the runner imports them only from that bundle (DECISIONS 14). Packages are always on; `npm`, `npx`, `pnpm`, `pnpx` and `yarn` in the image are shims that hand over to Bun or refuse (DECISIONS 15). A second image from `images/shell` gives external agents a shell with Bun and `tsc` beside their draft (DECISIONS 16, 20). Agent CLIs do not run here. Run `make check` before considering a change done.
 
 ## Layout
 
 - `packages/runner`: one session: compile, describe, call, test, lint, checks, analyze; `src/testing` drives it in tests
 - `packages/supervisor`: many sessions over one pair of streams, their folders, memory cap and Landlock, and bundle sessions for packages (`src/bundle.ts`); `src/testing` holds the client the tests use and a runner without the script-level locks
+- `cmd/hold`, `internal/hold`, `internal/watch`: the Go program of the shell image that keeps commands from taking disk space unseen and watches the free space
 - `images/shell`: the image with a shell for external agents, apart from the agents image and never used for sessions (DECISIONS 16), with `image.it.ts`, Bun's settings and its licence texts
 - `images/agents`: the Dockerfile, `image.it.ts` (attacks against the built image) and the licence texts the image carries
 - `scripts/licences.ts`, `scripts/licences-shell.ts`: collect those texts; `check-fast.sh`, `siblings-refs.sh` and `check-cla.sh` are written by `formula sync`
@@ -19,10 +20,10 @@ TypeScript scope `@popcan/`; image `ghcr.io/popcan-app/agents`.
 
 ## Commands
 
-- `make check`: the gate (format, lint, types, tests, build, `formula check`)
+- `make check`: the gate (format, lint, types, tests, build, `formula check`), for TypeScript and Go; the tests of Go's Linux files run in CI only when this machine is not Linux
 - `make it`: builds both images for this machine and runs sessions and attacks against it; needs Docker
 - `make image`, `make shell-image`: only build an image (`TAG`, `SHELL_TAG`, `PLATFORM`)
-- `make licences`: collects the licence texts again after a bump of Bun or Alpine
+- `make licences`: collects the licence texts again after a bump of Bun, Go or Alpine
 - `make check-fast`, `make fmt`
 
 ## Rules for this repository

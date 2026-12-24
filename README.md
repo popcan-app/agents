@@ -5,7 +5,7 @@ The runtime of [Popcan](https://popcan.app)'s skills: small TypeScript programs 
 - [`packages/runner`](packages/runner): runs one session of one skill
 - [`packages/supervisor`](packages/supervisor): runs up to 32 of them over one pair of streams
 - `ghcr.io/popcan-app/agents`: the image with both, for `linux/amd64` and `linux/arm64`
-- `ghcr.io/popcan-app/agents:shell-main`: another image ([`images/shell`](images/shell)), a shell with Bun, Python 3, ripgrep and `tsc` that Popcan gives external agents beside their draft; no skill runs in it
+- `ghcr.io/popcan-app/agents:shell-main`: another image ([`images/shell`](images/shell)), a shell with Bun, ripgrep and `tsc` that Popcan gives external agents beside their draft; no skill runs in it
 
 ## Running the image
 

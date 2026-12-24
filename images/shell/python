@@ -1,0 +1,3 @@
+#!/bin/sh
+echo 'There is no Python here. Use JavaScript or TypeScript: `bun script.ts` or `bun -e`.' >&2
+exit 127

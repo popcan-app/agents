@@ -135,3 +135,13 @@ Decided by the agent; the maintainer may revisit. The server's side is popcan's 
 - **The initial value is required and gives the type.** A kept value of another type is ignored, so a new version that changes the type starts anew.
 - **A view answers what it keeps** (`state`, only when it called `useState`), because the server cannot tell from the taps alone: a tab that is not drawn has none. A key a render leaves out is forgotten, so `useState` belongs at the top of a render, as in React; `lint` says so.
 - **Still protocol 2.** No request changed its meaning and the new member comes only with a hook whose taps no server took yet.
+
+## 20. No Python in the shell image, and `hold` is a Go program (2026-12-25, amends 16 and 18)
+
+Decided by the maintainer: agents work with JavaScript and TypeScript through Bun. The packages that go with Python are about 38 MB of the unpacked image.
+
+- **`python` and `python3` answer in one line** what to use instead and end with 127, as a command that is not there. Agents try them out of habit, and an answer saves them the search for another way to it.
+- **One Go program guards the disk** (`cmd/hold`): `hold <command>` as in 18, with the same filter, and `hold --watch` for the watch over the free space, which Popcan used to bring along as a Python text. It is built in the image's own build with Go pinned by digest, links nothing and needs only `golang.org/x/sys`.
+- **It can be run but not read** (mode 0711), so it needs no copy of an interpreter to be closed to the user's other processes before its filter holds.
+- **It fails closed.** A Go program starts with several threads. When a command has used up the container's processes, `hold` may not start any more, and the watch ends when it cannot go on. Popcan then removes the shell and gives the next command a new one; what that command changed is lost.
+- **`fuzz` stays off** in `formula.toml`: the program reads its own arguments and what the kernel writes, nothing an agent wrote.

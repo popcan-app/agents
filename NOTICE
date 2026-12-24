@@ -28,12 +28,15 @@ and the unmodified packages of Alpine Linux 3.24 that
 homepages and the commit of https://gitlab.alpinelinux.org/alpine/aports each
 was built from. Among them:
 
-  bash 5.3, readline 8.3, GNU tar 1.35, gdbm 1.26    GPL-3.0-or-later
+  bash 5.3, readline 8.3, GNU tar 1.35               GPL-3.0-or-later
   BusyBox 1.37, apk-tools 3.0                        GPL-2.0-only
-  Python 3.14 (without ensurepip, IDLE and Tk)       PSF-2.0
   ripgrep 15.1                                       MIT OR Unlicense
   TypeScript 7.0.2 (/usr/local/lib/typescript)       Apache-2.0
     unmodified, with its LICENSE and NOTICE.txt, https://github.com/microsoft/typescript-go
+
+/usr/local/bin/hold in it is built from cmd/hold here and contains the Go 1.27
+runtime and standard library and golang.org/x/sys 0.50.0 (BSD-3-Clause,
+Copyright 2009 The Go Authors).
 
 The licence texts are in images/agents/licenses and images/shell/licenses here and in
 /usr/share/doc/agents/licenses in the image; scripts/licences.ts and scripts/licences-shell.ts collect them.
