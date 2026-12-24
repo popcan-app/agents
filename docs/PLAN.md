@@ -11,15 +11,11 @@
 - Deciding what a script may do, storing anything, or talking to the network.
 - A sandbox inside one JavaScript realm.
 
-## Phases
+## State
 
-1. Runner with protocol 1, supervisor, tests: done. Protocol 2 (widget modules: sources, actions, hooks, links, capture, drawings): done; the server adopts it in popcan.
-2. Image without a shell, Landlock, attacks against it, licence texts: done.
-3. First release from GitHub Actions: open, waits for the GitHub repository.
-4. Skills with packages of their own: the server resolves, vets and fetches them, a bundle session of the supervisor bundles them without a network, and the runner imports them from that bundle only (DECISIONS 14). Off on the server until the owner turns it on.
-5. A shell for external agents: a second image, `images/shell` (DECISIONS 16). The agent CLIs themselves stay in containers of popcan and never come here.
+- The runner with protocols 1 and 2, the supervisor, the image without a shell, Landlock and the attacks against them, bundle sessions for skills with packages of their own (DECISIONS 14) and the shell image `images/shell` (DECISIONS 16) are done. Popcan pins both images by digest; packages are on there.
+- Open: a first tagged release. Until then the images are built from `main`.
 
 ## Follow-ups
 
-- Run `make it` on a native amd64 machine: the image workflow does it on every push.
 - A limit for `/tmp` per session, if one skill filling it turns out to matter.
