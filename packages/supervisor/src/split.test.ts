@@ -185,6 +185,35 @@ test.each([
     some,
   ],
   [
+    "a member taken apart in a parameter",
+    page(
+      `const all = { title: "x", key: "MARK" }\nconst show = ({ title } = all) => title\nexport const ask = server({}, () => all)`,
+      "return <p>{show()}</p>",
+    ),
+    some,
+  ],
+  [
+    "the length of a list",
+    page(`const all = ["MARK"]\nexport const ask = server({}, () => all)`, "return <p>{all.length}</p>"),
+    some,
+  ],
+  [
+    "a member under another name",
+    page(
+      `const all = { title: "x", key: "MARK" }\nconst texts = all\nexport const ask = server({}, () => all)`,
+      "return <p>{texts.title}</p>",
+    ),
+    some,
+  ],
+  [
+    "a member of an object inside another",
+    page(
+      `const all = { title: "x", key: "MARK" }\nconst texts = { all }\nexport const ask = server({}, () => all)`,
+      "return <p>{texts.all.title}</p>",
+    ),
+    some,
+  ],
+  [
     "a member of a class",
     page(`class All { static title = "x"; static key = "MARK" }`, "return <p>{All.title}</p>"),
     "from a class",
@@ -228,6 +257,7 @@ test.each([
   ["no component", HEAD, "default export"],
   ["no meta", "export default () => null", "exports const meta"],
   ["a name of ours", page("const __popcan_call = 1"), "a name Popcan uses"],
+  ["a name too long", page(`const ${"a".repeat(101)} = 1`), "longer than 100"],
   ["a broken file", page("const = 1"), "4:7: "],
 ])("refused: %s", async (_name, source, why) => {
   const text = await refusal(source)
@@ -272,6 +302,25 @@ test("a class of the page and its helpers come along", async () => {
     ),
   )
   expect(browser).toContain("caught")
+})
+
+const chain = Array.from({ length: 15_000 }, (_, i) => `const a${i} = () => a${i + 1}`).join("\n")
+
+test.each([
+  ["comments", page("", `return [${"0/**/,".repeat(80_000)}]`)],
+  ["values that lead to each other", page(`${chain}\nconst a15000 = server`, "return 1")],
+])(
+  "a page of many %s is split in time",
+  (_name, source) => {
+    const started = performance.now()
+    split(source)
+    expect(performance.now() - started).toBeLessThan(5_000)
+  },
+  60_000,
+)
+
+test("names that stand for each other end", () => {
+  expect(split(page("const a = b, b = a", "return <p>{a.x}</p>")).shared).toEqual([])
 })
 
 test("too deep and too large are refusals", async () => {

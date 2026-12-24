@@ -4,6 +4,7 @@ import { type Decl, freeIn, isNode, type Node, nodes, type Ref, unwrap } from ".
 
 export const PUBLIC = "popcan/public"
 export const MAX_SOURCE = 512 << 10
+const MAX_NAME = 100
 export const CALL = "__popcan_call"
 export const CLIENT = "./client.js"
 
@@ -54,19 +55,19 @@ function parse(src: string): { program: Node; comments: Range[] } {
 /** The source without its comments. The parser may look at a text twice, so a comment inside a literal is none. */
 function uncommented(src: string, program: Node, comments: Range[]): string {
   if (comments.length === 0) return src
-  const literals: Range[] = []
+  const literal = new Uint8Array(src.length)
   const stack: unknown[] = [program]
   while (stack.length > 0) {
     const n = stack.pop()
     if (Array.isArray(n)) stack.push(...(n as unknown[]))
     else if (isNode(n)) {
-      if (LITERALS.has(n.type)) literals.push(n)
+      if (LITERALS.has(n.type)) literal.fill(1, n.start, n.end)
       else stack.push(...Object.values(n))
     }
   }
   const chars = src.split("")
   for (const c of comments) {
-    if (literals.some((l) => c.start < l.end && l.start < c.end)) continue
+    if (literal.subarray(c.start, c.end).includes(1)) continue
     for (let i = c.start; i < c.end; i++) if (!/[\n\r\u2028\u2029]/.test(chars[i] ?? "")) chars[i] = " "
   }
   return chars.join("")
@@ -121,8 +122,13 @@ function literalOf(v: unknown): Node | undefined {
 }
 
 /** Refuses an object of which the page reads some members, since visitors would get the others with it. */
-function whole(name: string, v: unknown, paths: string[][]): void {
+function whole(name: string, v: unknown, paths: string[][], decls: ReadonlyMap<string, Decl>): void {
   const n = literalOf(v)
+  const other = n?.type === "Identifier" ? decls.get(String(n.name)) : undefined
+  if (n && other && other.start < n.start && other.node.type === "VariableDeclarator" && isNode(other.node.id)) {
+    if (other.node.id.type === "Identifier") whole(String(n.name), other.node.init, paths, decls)
+    return
+  }
   if ((n?.type !== "ObjectExpression" && n?.type !== "ArrayExpression") || paths.some((p) => p.length === 0)) return
   const list = n.type === "ArrayExpression"
   const parts = ((list ? n.elements : n.properties) as (Node | null)[]).map((p, i) => ({
@@ -130,7 +136,7 @@ function whole(name: string, v: unknown, paths: string[][]): void {
     key: list ? (p?.type === "SpreadElement" ? undefined : String(i)) : p?.type === "Property" ? keyOf(p) : undefined,
   }))
   const read = new Set(paths.map((p) => p[0]))
-  if (list && [...read].some((k) => !/^\d+$/.test(k ?? ""))) return
+  if (list && [...read].some((k) => !/^(\d+|length)$/.test(k ?? ""))) return
   for (const { node, key } of parts) {
     if (node === null) continue
     if (key === undefined || !read.has(key))
@@ -139,7 +145,7 @@ function whole(name: string, v: unknown, paths: string[][]): void {
         node,
       )
     const inner = paths.filter((p) => p[0] === key).map((p) => p.slice(1))
-    whole(`${name}.${key}`, list ? node : node.value, inner)
+    whole(`${name}.${key}`, list ? node : node.value, inner, decls)
   }
 }
 
@@ -173,6 +179,7 @@ class Page {
   #add(d: Decl): Decl {
     for (const name of d.names) {
       if (name.startsWith("__popcan")) throw new SplitError(`${name} is a name Popcan uses`, d.node)
+      if (name.length > MAX_NAME) throw new SplitError("a name is longer than 100 characters", d.node)
       this.decls.set(name, d)
     }
     return d
@@ -278,13 +285,16 @@ class Page {
 
   /** What only the server may hold: everything that leads to popcan/public, except a server function, which is called. */
   #closed(all: Decl[]): Set<Decl> {
-    const out = new Set(all.filter((d) => d.kind === "import" && d.from === PUBLIC))
-    for (let size = -1; size !== out.size;) {
-      size = out.size
-      for (const d of all) {
-        if (d.kind === "code" && d.refs.some((r) => out.has(this.decls.get(r.name) as Decl))) out.add(d)
+    const users = new Map<Decl | undefined, Decl[]>()
+    for (const d of all) {
+      for (const target of new Set(d.kind === "code" ? d.refs.map((r) => this.decls.get(r.name)) : [])) {
+        const list = users.get(target)
+        if (list) list.push(d)
+        else users.set(target, [d])
       }
     }
+    const out = new Set(all.filter((d) => d.kind === "import" && d.from === PUBLIC))
+    for (const d of out) for (const user of users.get(d) ?? []) out.add(user)
     return out
   }
 
@@ -295,7 +305,11 @@ class Page {
     const seen = this.#reach([this.main], (by, ref, d) => {
       if (closed.has(d))
         throw new SplitError(`${ref.name} stays on the server; the page may only call server functions`, ref.node)
-      if (by !== d) uses.set(d, [...(uses.get(d) ?? []), ref.path])
+      const paths = uses.get(d) ?? []
+      if (by !== d) {
+        paths.push(ref.path)
+        uses.set(d, paths)
+      }
       return d.kind !== "server"
     })
     if (closed.has(this.main)) throw new SplitError("the component stays on the server", this.main.node)
@@ -305,7 +319,7 @@ class Page {
       if (d.kind !== "code" || d.node.type !== "VariableDeclarator") continue
       if ((d.node.id as Node).type !== "Identifier")
         throw new SplitError("give each name the page uses a const of its own", d.node)
-      whole(d.names[0] ?? "", d.node.init, paths)
+      whole(d.names[0] ?? "", d.node.init, paths, this.decls)
     }
     return seen
   }

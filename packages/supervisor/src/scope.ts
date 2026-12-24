@@ -159,7 +159,10 @@ class Finder {
       case "MemberExpression":
         return this.#member(v, scope)
       case "VariableDeclarator":
-        return this.#declarator(v, scope)
+        return this.#taken(v.id, v.init, scope)
+      case "AssignmentPattern":
+      case "AssignmentExpression":
+        return this.#taken(v.left, v.right, scope)
       case "JSXOpeningElement":
         this.jsx = true
         this.#tag(v.name as Node, scope)
@@ -234,10 +237,10 @@ class Finder {
   }
 
   /** const { title } = texts reads one member, as texts.title does. */
-  #declarator(d: Node, scope: Scope | undefined): void {
-    this.walk(d.id, scope)
-    const id = d.id as Node
-    const init = unwrap(d.init)
+  #taken(to: unknown, from: unknown, scope: Scope | undefined): void {
+    this.walk(to, scope)
+    const id = to as Node
+    const init = unwrap(from)
     const keys = nodes(id.properties).map((p) => {
       const key = p.type === "Property" ? (p.key as Node) : undefined
       if (key === undefined || p.computed === true) return undefined
@@ -245,7 +248,7 @@ class Finder {
     })
     if (init?.type === "Identifier" && id.type === "ObjectPattern" && keys.length > 0 && !keys.includes(undefined))
       for (const key of keys) this.#use(String(init.name), [key ?? ""], init, scope)
-    else this.walk(d.init, scope)
+    else this.walk(from, scope)
   }
 
   #tag(name: Node, scope: Scope | undefined): void {
