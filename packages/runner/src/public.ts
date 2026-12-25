@@ -1,4 +1,5 @@
 import { fn } from "./functions"
+import { working } from "./hooks"
 import { s } from "./schema"
 import { failure } from "./wire"
 
@@ -36,7 +37,7 @@ export function publicParts(modules: Modules): Record<string, unknown> {
     ...(Object.fromEntries(offered) as Record<string, unknown>),
     s,
     server: ({ input, output, ...spec }: Spec, impl: Impl) =>
-      fn({ ...sending(spec), params: input, returns: output }, impl),
+      fn({ ...sending(spec), params: input, returns: output }, (params) => working(() => impl(params))),
     bookings: (options: unknown) => ({
       free: () => call("calendar", "free", [options]),
       book: (input: unknown) => call("calendar", "book", [options, input]),

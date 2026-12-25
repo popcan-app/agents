@@ -50,3 +50,25 @@ test("without the module a call is refused, and no part offers more than a page 
     expect(call.messages.map((m) => m.kind)).toEqual(["done"])
   }
 })
+
+test("a function fetches through the host, and not without the right", async () => {
+  const page = `import { s, server } from "popcan/public"
+export const meta = { title: "Page", hosts: ["api.example.com"] }
+const load = async (path) => (await fetch("https://api.example.com/" + path)).json()
+export const read = server({ input: s.object({ path: s.string() }), output: s.any(), needs: ["net"] }, async ({ path }) => (await load(path)).n)
+`
+  const over = { fn: "read", params: '{"path":"v1"}', modules: { http: ["fetch"] } }
+  const call = await play(request({ "index.ts": page }, over), () => ({
+    value: { status: 200, url: "https://api.example.com/v1", headers: {}, body: '{"n":3}' },
+  }))
+  expect(call.done?.err).toBeUndefined()
+  expect(call.done?.value).toBe(3)
+  expect(call.messages.find((m) => m.kind === "host")).toEqual({
+    kind: "host",
+    module: "http",
+    fn: "fetch",
+    args: ["https://api.example.com/v1", {}],
+  })
+  const without = await play(request({ "index.ts": page }, { ...over, modules: {} }))
+  expect(without.done?.err?.text).toContain('fetch needs "net"')
+})
