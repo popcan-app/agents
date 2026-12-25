@@ -27,7 +27,7 @@ afterAll(async () => {
 })
 
 const HEAD = `import { Component, useState } from "react"
-import { bookings, defineDatabase, s, server } from "popcan/public"
+import { ai, bookings, defineDatabase, kv, mail, notify, s, server, sms } from "popcan/public"
 export const meta = { title: "Page" }
 `
 
@@ -59,6 +59,12 @@ const PLACES: Record<string, string> = {
   "a class it makes": `class Use { static MARK = "MARK"; #MARK = 1; MARK() { return this.#MARK } }\nconst use = () => new Use().MARK()\n${ASK}`,
   "an object spread into another": `const base = { MARK: "MARK" }\nconst all = { ...base, more: "MARK" }\nconst use = () => ({ ...all })\n${ASK}`,
   "the options of bookings": `const use = bookings({ zone: "MARK" }).free\n${ASK}`,
+  "a question to a model": `const use = () => ai.text({ system: "MARK", prompt: "MARK" })\n${ASK}`,
+  "a small value": `const use = () => kv.set("MARK", { MARK: kv.get("MARK") })\n${ASK}`,
+  "a mail": `const MARK = "MARK"\nconst use = () => mail.send({ to: MARK, subject: "MARK", text: "MARK" })\n${ASK}`,
+  "an SMS": `const use = () => sms.send({ to: "MARK", text: "MARK" })\n${ASK}`,
+  "a notice": `const use = () => notify.send("MARK", \`MARK \${1}\`)\n${ASK}`,
+  "a request with a key in it": `const use = () => fetch("https://MARK.example", { headers: { MARK: "MARK" } })\n${ASK}`,
   "a database": `export const MARKdb = defineDatabase("MARK", { migrations: ["create table MARK (id)"] })\nconst use = () => MARKdb\n${ASK}`,
   "a server function the page does not call": `${ASK}\nconst use = () => 1\nexport const MARK = server({ why: "MARK" }, () => "MARK")`,
   "a server function that is not exported": `const MARK = server({ why: "MARK" }, () => "MARK")\nconst use = () => MARK({})\n${ASK}`,
@@ -140,6 +146,11 @@ test.each([
     `cal ${closed}`,
   ],
   ["a database", page(`export const db = defineDatabase("x", {})`, "return <p>{db.query()}</p>"), `db ${closed}`],
+  ...["ai", "kv", "mail", "notify", "sms"].map((part): [string, string, string] => [
+    `${part} in the component`,
+    page("", `return <p onClick={() => ${part}.send()}>x</p>`),
+    `${part} ${closed}`,
+  ]),
   ["server inside the component", page("", "const f = server({}, () => 1); return <p>{f}</p>"), `server ${closed}`],
   ["schemas in the component", page("", "return <p>{s.string()}</p>"), `s ${closed}`],
   [
@@ -231,6 +242,10 @@ test.each([
   ["a module of Node", page(`import { env } from "node:process"`), "a page may import"],
   ["all of popcan/public", page(`import * as all from "popcan/public"`), "by their names"],
   ["a macro", page(`import { cache } from "react" with { type: "macro" }`), "no attributes"],
+  ["a package without a version", page(`import a from "a-pack"`), "the packages in meta.packages, not"],
+  ["a package of React", page("").replace('"Page"', '"Page", packages: { react: "1.0.0" }'), "comes with every page"],
+  ["versions that are no texts", page("").replace('"Page"', '"Page", packages: { a: 1 }'), "exact version"],
+  ["packages that are a list", page("").replace('"Page"', '"Page", packages: ["a"]'), "exact version"],
   ["an import for its effect", page(`import "react"`), "names what it needs"],
   ["an import while it runs", page("", `return <p>{import("popcan/public")}</p>`), "one file"],
   ["require", page("", `return <p>{require("popcan/public")}</p>`), "no require"],
@@ -387,4 +402,38 @@ test("the server half runs as a skill does, with the calendar of the host", asyn
   expect((call.messages[0] as { args: unknown[] }).args[1]).toEqual(input)
   const without = await play(request(files, { fn: "freeTimes" }))
   expect(without.done?.err?.kinds).toEqual(["capability"])
+})
+
+test("a failed call rejects with one of the five words", async () => {
+  const dir = fresh()
+  const caller = page(
+    "export const ask = server({}, () => 1)",
+    "useEffect(() => { globalThis.ask = ask }); return null",
+  ).replace("Component, useState", "useEffect")
+  const { browser } = await make(caller)
+  writeFileSync(join(dir, "page.js"), browser)
+  const run = `const answers = [
+  ...["input", "often", "day", "later", "failed", "SECRET"].map((error) => [500, JSON.stringify({ error })]),
+  [404, "404 page not found"], [502, "<html>"], [200, "<html>"], [200, "null"],
+]
+globalThis.document = { getElementById: () => ({}) }
+await import("./page.js")
+const said = []
+for (const [status, body] of [...answers, undefined].map((a) => a ?? [])) {
+  globalThis.fetch = async () => {
+    if (status === undefined) throw new TypeError("offline")
+    return new Response(body, { status })
+  }
+  said.push(await globalThis.ask().catch((e) => [e.name, e.code, String(e).includes("SECRET")].join()))
+}
+console.log(JSON.stringify(said))`
+  writeFileSync(join(dir, "run.js"), run)
+  const out = Bun.spawnSync([process.execPath, "run.js"], { cwd: dir })
+  expect(JSON.parse(out.stdout.toString())).toEqual([
+    ...["input", "often", "day", "later", "failed", "failed", "failed", "later", "failed"].map(
+      (code) => `CallError,${code},false`,
+    ),
+    null,
+    "CallError,later,false",
+  ])
 })

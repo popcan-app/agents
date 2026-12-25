@@ -31,7 +31,7 @@ A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `dist/bundl
 
 ### Pages
 
-`{ version: 1, op: "page", source, files }` splits one React file (at most 512 KiB) and builds its browser half. `files` holds `react`, `react-dom` and `scheduler` as above; their development and server files may be left out, since no page is built from them. The answer's value:
+`{ version: 1, op: "page", source, packages, files }` splits one React file (at most 512 KiB) and builds its browser half. `files` holds `react`, `react-dom` and `scheduler` as above; their development and server files may be left out, since no page is built from them. `packages` maps the packages that came along to their versions and has to equal `meta.packages` of the page; when it does not, nothing is bundled, `browser` is empty and the caller asks again with the files of what the answer's `packages` names. The answer's value:
 
 | Field       | What it is                                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------ |
@@ -40,7 +40,10 @@ A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `dist/bundl
 | `meta`      | `meta`, which must be written out                                                                |
 | `functions` | the names a visitor can call                                                                     |
 | `bookings`  | the options of each `bookings()` the server half uses                                            |
+| `packages`  | what `meta.packages` pins                                                                        |
 | `shared`    | the names of values both halves hold                                                             |
+
+A failed call of a server function rejects with a `CallError`, whose `code` is `input`, `often`, `day`, `later` or `failed`. A server out of reach is `later`, and anything else the page did not expect `failed`.
 
 `browser` carries no licence texts: whoever serves it adds those of the packages it sent. A refusal starts with `page:` and the line and column. What decides is in docs/ARCHITECTURE.md.
 

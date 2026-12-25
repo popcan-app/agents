@@ -9,8 +9,9 @@ export const CALL = "__popcan_call"
 export const CLIENT = "./client.js"
 
 const BROWSER = new Set(["react", "react-dom"])
-const PARTS = new Set(["bookings", "defineDatabase", "s", "server"])
+const PARTS = new Set(["ai", "bookings", "defineDatabase", "kv", "mail", "notify", "s", "server", "sms"])
 const IGNORED = new Set(["TSTypeAliasDeclaration", "TSInterfaceDeclaration", "EmptyStatement"])
+const PINS = 'meta.packages names each package with its exact version, { "name": "1.2.3" }'
 const LITERALS = new Set(["JSXText", "Literal", "TemplateElement"])
 
 export type Halves = {
@@ -20,6 +21,8 @@ export type Halves = {
   meta: Record<string, unknown>
   functions: string[]
   bookings: Record<string, unknown>
+  /** The npm packages meta.packages pins for the page, each with its version. */
+  packages: Record<string, string>
   /** Names of values both halves hold, so that visitors can read what the server uses. */
   shared: string[]
 }
@@ -149,6 +152,16 @@ function whole(name: string, v: unknown, paths: string[][], decls: ReadonlyMap<s
   }
 }
 
+function pinned(meta: Record<string, unknown> | undefined): Record<string, string> {
+  const all = meta?.packages ?? {}
+  if (typeof all !== "object" || Array.isArray(all)) throw new SplitError(PINS)
+  for (const [name, version] of Object.entries(all)) {
+    if (typeof version !== "string") throw new SplitError(PINS)
+    if (BROWSER.has(name)) throw new SplitError(`${name} comes with every page; leave it out of meta.packages`)
+  }
+  return all as Record<string, string>
+}
+
 const isImport = (st: Node): boolean => st.type === "ImportDeclaration"
 
 class Page {
@@ -157,7 +170,9 @@ class Page {
   readonly functions = new Map<string, Decl>()
   readonly bookings: Record<string, unknown> = {}
   readonly roots: Decl[] = []
+  readonly #foreign: { from: string; node: Node }[] = []
   meta: Record<string, unknown> | undefined
+  packages: Record<string, string> = {}
   main: Decl | undefined
   readonly called = new Set<Decl>()
 
@@ -166,6 +181,13 @@ class Page {
     this.src = uncommented(src, program, comments)
     const body = nodes(program.body)
     for (const st of body.toSorted((a, b) => Number(isImport(b)) - Number(isImport(a)))) this.#statement(st)
+    this.packages = pinned(this.meta)
+    for (const { from, node } of this.#foreign)
+      if (!Object.hasOwn(this.packages, from))
+        throw new SplitError(
+          `a page may import react, react-dom, ${PUBLIC} and the packages in meta.packages, not ${JSON.stringify(from)}`,
+          node,
+        )
     const names = new Set(this.decls.keys())
     for (const d of this.all()) Object.assign(d, freeIn(d.node, names))
   }
@@ -215,8 +237,7 @@ class Page {
 
   #import(st: Node): void {
     const from = String((st.source as Node).value)
-    if (from !== PUBLIC && !BROWSER.has(from))
-      throw new SplitError(`a page may import react, react-dom and ${PUBLIC}, not ${JSON.stringify(from)}`, st)
+    if (from !== PUBLIC && !BROWSER.has(from)) this.#foreign.push({ from, node: st })
     if (nodes(st.attributes).length > 0) throw new SplitError("an import has no attributes here", st)
     const specs = nodes(st.specifiers)
     if (specs.length === 0) throw new SplitError("an import names what it needs", st)
@@ -233,7 +254,9 @@ class Page {
           : spec.type === "ImportDefaultSpecifier"
             ? local
             : `{ ${name} as ${local} }`
-      this.#add(this.#decl(spec, [local], { kind: "import", from, name, text: `import ${what} from "${from}"` }))
+      this.#add(
+        this.#decl(spec, [local], { kind: "import", from, name, text: `import ${what} from ${JSON.stringify(from)}` }),
+      )
     }
   }
 
@@ -406,6 +429,7 @@ export function split(src: string): Halves {
       meta: page.meta,
       functions: [...page.functions.keys()],
       bookings: page.bookings,
+      packages: page.packages,
       shared: [...browser].filter((d) => server.has(d)).flatMap((d) => d.names),
     }
   } catch (e) {

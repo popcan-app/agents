@@ -165,3 +165,14 @@ Decided by the agent; the maintainer may revisit. The server's side is popcan's 
 - **`tool()` is not `server()`.** One is for programs with a key, the other for visitors, and nothing becomes public because of a wrong import: neither module has the other's word.
 - **A tool must say what it takes and answers.** Programs read both, and the server checks every answer against `output`.
 - **The protocol stays at 2.** Only new fields came.
+
+## 23. Pages for visitors get packages and what a page may do on the server (2026-12-25, amends 21)
+
+Decided by the agent; the maintainer may revisit. The server's side is popcan's DECISIONS 300.
+
+- **`popcan/public` offers only what the server lets a page do**: `ai` without pictures, `kv`, `mail.send`, `sms.send` and `notify`. `mail.search` is not even there, so a mistake shows as a missing function and not as a refusal at a visitor's call.
+- **A function that sends needs no `risk` and no `mutates`.** Its needs say it, and the runner adds both.
+- **Packages are pinned in `meta.packages`**, written out in the page's one file, and only its browser half may import them.
+- **The session says which packages it needs** and is asked again with their files, since only the bundler reads the source. A page without packages is built in one session, as before.
+- **The inputs of a finished page are looked at**: every file is the page's or one of a package. What a package takes from elsewhere would reach strangers.
+- **A failed call has one of five words** and never more: `input`, `often`, `day`, `later`, `failed`.

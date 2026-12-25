@@ -26,13 +26,14 @@ The supervisor holds at most 33 MiB of answers a runner has not read. A script t
 
 ## A shared page
 
-A page for visitors is one React file with server functions, `packages/supervisor/testdata/booking.tsx` for one. A bundle session with `op: "page"` cuts it in two without running it (`src/split.ts`, `src/scope.ts`) and bundles the browser half with the React files that came along. The browser half starts at the component and takes only the declarations that lead from it; a server function on the way becomes a call by its name. The server half starts at the exported server functions and databases, stays source, and runs in the runner like a skill, with `server`, `s`, `bookings` and `defineDatabase` from `popcan/public` (`packages/runner/src/public.ts`).
+A page for visitors is one React file with server functions, `packages/supervisor/testdata/booking.tsx` for one. A bundle session with `op: "page"` cuts it in two without running it (`src/split.ts`, `src/scope.ts`) and bundles the browser half with the React files that came along. The browser half starts at the component and takes only the declarations that lead from it; a server function on the way becomes a call by its name. The server half starts at the exported server functions and databases, stays source, and runs in the runner like a skill, with `server`, `s`, `bookings`, `defineDatabase`, `ai`, `kv`, `mail`, `sms` and `notify` from `popcan/public` (`packages/runner/src/public.ts`).
 
 - Nothing is taken out of a finished bundle: what the component does not lead to is never written into the browser half. A name the scope analysis misses would be missing in the page, not sent with it.
 - Refused with its line: a use of anything that leads to `popcan/public` in the component, a literal object of which the component reads only some members, re-exports, imports of other files, `import()`, `require`, code and `let` at the top of the file, React in a server function.
+- `meta.packages` pins npm packages for the browser half. The session answers which ones it needs until exactly these came along, and refuses a package that takes a file from outside the tree. Nothing of a package runs while the page is built, and the server half has none.
 - What the component uses itself is sent. A value both halves use is listed in `shared`, so that the owner can be told.
 
-`src/split.test.ts` puts a mark into every place only the server has and looks for it in the page. Nothing opens such a session for visitors yet.
+`src/split.test.ts` puts a mark into every place only the server has and looks for it in the page. `src/pagepackages.test.ts` holds the attacks by packages.
 
 ## The shell image
 

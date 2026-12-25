@@ -1,6 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs"
 import { builtinModules } from "node:module"
-import { dirname, join, posix } from "node:path"
+import { dirname, join, posix, relative, resolve } from "node:path"
 import { CALL, type Halves, split, SplitError } from "./split"
 
 export const BUNDLE_VERSION = 1
@@ -36,7 +36,14 @@ const BUILTIN = new Set(builtinModules.map((m) => m.replace(/^node:/, "")))
 
 export type BundleRequest = { version: number; op: "bundle"; imports: string[]; files: Record<string, string> }
 
-export type PageRequest = { version: number; op: "page"; source: string; files: Record<string, string> }
+export type PageRequest = {
+  version: number
+  op: "page"
+  source: string
+  /** The packages whose files came along beside those of React. */
+  packages?: Record<string, string>
+  files: Record<string, string>
+}
 
 export class Refusal extends Error {}
 
@@ -158,29 +165,49 @@ function built(out: Bun.BuildOutput, dir: string): void {
   refuse(`bundle: ${logs.join("; ")}`)
 }
 
+const OWN = new Set(["page.tsx", "client.js", ENTRY])
 const JSX = "/** @jsxRuntime automatic @jsxImportSource react */"
 const START = `import { createElement } from "react"
 import { createRoot } from "react-dom/client"
 import Page from "./page.tsx"
 createRoot(document.getElementById("root")).render(createElement(Page))
 `
-const CLIENT = `export const ${CALL} = (name) => async (input) => {
-  const answer = await fetch("call/" + name, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input ?? {}),
-  })
-  if (!answer.ok) throw new Error("call failed: " + answer.status)
-  return answer.json()
+const CLIENT = `const codes = ["input", "often", "day", "later", "failed"]
+class CallError extends Error {
+  constructor(code) {
+    super("call failed: " + code)
+    this.name = "CallError"
+    this.code = code
+  }
+}
+export const ${CALL} = (name) => async (input) => {
+  const body = JSON.stringify(input ?? {})
+  let answer
+  try {
+    answer = await fetch("call/" + name, { method: "POST", headers: { "content-type": "application/json" }, body })
+  } catch {
+    throw new CallError("later")
+  }
+  const said = await answer.json().catch(() => undefined)
+  if (answer.ok && said !== undefined) return said
+  if (codes.includes(said?.error)) throw new CallError(said.error)
+  throw new CallError(answer.status > 501 ? "later" : "failed")
 }
 `
 
-/** Splits a page and bundles its browser half with React, whose files come with the request. The server half stays source. */
+const same = (a: Record<string, string>, b: Record<string, string>): boolean =>
+  Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([name, v]) => b[name] === v)
+
+/**
+ * Splits a page and bundles its browser half with React and its packages, whose files come with the request. The server
+ * half stays source. When the page pins other packages than came along, browser is empty and packages says which it needs.
+ */
 export async function buildPage(req: PageRequest, dir: string): Promise<Halves> {
   if (req.version !== BUNDLE_VERSION || req.op !== "page" || typeof req.source !== "string")
     refuse("bundle: protocol version")
   checkFiles(req.files)
   const halves = halve(req.source)
+  if (!same(halves.packages, req.packages ?? {})) return { ...halves, browser: "" }
   const root = join(dir, ROOT)
   mkdirSync(root, { recursive: true })
   place(req.files, root)
@@ -202,7 +229,11 @@ export async function buildPage(req: PageRequest, dir: string): Promise<Halves> 
     plugins: [vet],
   })
   built(out, dir)
-  for (const input of Object.values(out.metafile?.inputs ?? {})) {
+  const real = realpathSync(root)
+  for (const [file, input] of Object.entries(out.metafile?.inputs ?? {})) {
+    const path = relative(real, resolve(file))
+    if (!OWN.has(path) && packageOf(path) === undefined)
+      refuse(`bundle: a package takes ${JSON.stringify(posix.basename(file).slice(0, 200))}, which is not in its files`)
     const open = input.imports.find((i) => i.external)
     if (open) refuse(`bundle: the page imports ${open.original ?? open.path}, which is not in its packages`)
   }

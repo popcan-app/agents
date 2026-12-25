@@ -26,7 +26,7 @@ export function react(): Record<string, string> {
   }
 }
 
-const file = (text: string): string => Buffer.from(text).toString("base64")
+export const file = (text: string): string => Buffer.from(text).toString("base64")
 
 /** A React of a few lines that draws once, runs effects and hands what was drawn to globalThis.drawn. */
 export const tinyReact: Record<string, string> = {
@@ -47,9 +47,10 @@ export const jsxs = createElement
   ),
 }
 
-export const pageRequest = (source: string, files = tinyReact): PageRequest => ({
+export const pageRequest = (source: string, files = tinyReact, packages?: Record<string, string>): PageRequest => ({
   version: 1,
   op: "page",
   source,
+  packages,
   files,
 })
