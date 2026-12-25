@@ -22,9 +22,9 @@ devices.paste("x")
 
 const names = (code: string) => findChecks({ "a.ts": code }, limits).map((c) => [c.name, c.args["*"]])
 
-test("finds the package of a launch with and without a device id", () => {
+test("finds the package of a launch behind its display", () => {
   expect(names('devices.launch(0, "com.example.app")')).toEqual([["com.example.app", undefined]])
-  expect(names('devices.launch("d", 0, "com.example.app")')).toEqual([["com.example.app", undefined]])
+  expect(names('devices.launch("d", 0, "com.example.app")')).toEqual([["", "0"]])
   expect(names("devices.launch(0, pkg)")).toEqual([["", "pkg"]])
   expect(names('devices.launch(0, "com.example.app", { fresh: true })')).toEqual([["com.example.app", undefined]])
 })
