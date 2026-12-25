@@ -233,7 +233,7 @@ export class Session {
     Object.assign(sdk, modules, globals)
     Object.assign(globalThis, globals)
     const service = { ...sdk, ...serviceParts(sdk.source as Parameters<typeof serviceParts>[0]) }
-    const pageServer = { ...publicParts(() => modules.calendar), defineDatabase: this.#databases.define }
+    const pageServer = { ...publicParts(modules), defineDatabase: this.#databases.define }
     Bun.plugin({
       name: "popcan",
       setup(build) {
