@@ -12,7 +12,7 @@ The runtime of [Popcan](https://popcan.app)'s skills: small TypeScript programs 
 The server talks to the supervisor over the container's standard input and output:
 
 ```sh
-docker run --rm -i --network none --read-only \
+podman run --rm -i --network none --read-only \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777,size=256m \
   --cap-drop ALL --security-opt no-new-privileges \
   --pids-limit 1024 --memory 2g ghcr.io/popcan-app/agents:main
@@ -34,7 +34,7 @@ Not isolated:
 - On a kernel without Landlock a script that gets past the closed modules can read, change and delete the files of other sessions and end them. Below ABI 6 it can still end them. The supervisor says so on its standard error when it starts.
 - CPU, the space in `/tmp`, the number of processes and the container's total memory are shared: one script can slow the others down or make them fail.
 - Process numbers and the names of running programs are visible on a kernel without Landlock.
-- A hole in Bun, the Linux kernel or Docker is outside what this repository can close.
+- A hole in Bun, the Linux kernel or the container engine is outside what this repository can close.
 
 The server never trusts a session, so none of this grants a script a capability it was not given. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the details.
 
