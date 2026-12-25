@@ -3,7 +3,7 @@ import { isRelative, resolveImport } from "./paths"
 
 const MAX_DEPTH = 32
 const DEFINES: Record<string, string> = { defineWidget: "widget", definePage: "page", defineWallet: "wallet" }
-const WORK = new Set(["source", "action"])
+const WORK = new Set(["source", "action", "tool", "schedule"])
 
 export type Value = { unit: Unit; node: Node } | { space: string }
 
@@ -118,7 +118,7 @@ export class Unit {
     return names
   }
 
-  /** The code a function runs: fn's implementation, a source's or an action's, a view's spec with its render. */
+  /** The code a function runs: that of fn, of a source, an action, a tool or a schedule, or a view's spec with its render. */
   #impl(call: Node): Node | undefined {
     const sdk = this.sdkName(call.callee)
     const args = nodes(call.arguments)

@@ -151,11 +151,11 @@ function responseOf(a: Answer, asked: string): Response {
   return res
 }
 
-/** fetch for sources and actions: one call of the host's http.fetch, which checks the address, the hosts and the size. */
+/** fetch for sources, actions, tools and schedules: one call of the host's http.fetch, which checks the address, the hosts and the size. */
 export function fetchShim(http: () => Fetch | undefined): (input: unknown, init?: unknown) => Promise<Response> {
   return async (input, init) => {
     if (!atWork())
-      throw new Error('fetch works in a source or an action of a widget module; elsewhere use http from "popcan"')
+      throw new Error('fetch works in a source, an action, a tool or a schedule; elsewhere use http from "popcan"')
     const call = http()
     if (call === undefined) throw new Error('fetch needs "net" and the host in meta.hosts')
     const req = input instanceof Request ? input : undefined
@@ -169,6 +169,7 @@ export function fetchShim(http: () => Fetch | undefined): (input: unknown, init?
       ...(method === "GET" ? {} : { method }),
       ...(Object.keys(headers).length === 0 ? {} : { headers }),
       ...(body === undefined ? {} : { body }),
+      ...(o.key === undefined ? {} : { key: o.key }),
     }
     return responseOf(call(url, opts) as Answer, url)
   }

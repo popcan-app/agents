@@ -45,6 +45,15 @@ With `layout: "module"` the files are one folder `widgets/<slug>/`, sent with pa
 - `definePage({ name, params, render })`: `name` may stand for the title; `params` is `{ key: ["a", "b"] | "text" }`, reported in the view with the name. A call gives `params.params`, checked against them, and render receives them as `params`. `<Capture mode="document" | "qr" | "photo" onResult={action} label? />` is the block `{ type: "capture", mode, action, label? }`, at most one per page; `onResult` must be an `action()` of the module, never a text, and needs the slug.
 - While a render or a page's `load` runs, `http` and the database's `exec` and `batch` are refused before they reach the server. A `call` of a view keeps the session read-only to its end, so work a render leaves running (a promise, a timer, an action it calls) cannot fetch or write after it returns. In the `test` op only the synchronous part is guarded; the server's view sessions give a read-only `db` anyway. `analyze` reads sources, actions and the specs of views (with their render) like `fn`, and a bare `fetch` as `http.fetch`, so needs, mutations and hosts are checked for them too. `lint` reports `fetch` (unless the file binds its own `fetch`) and `http.*` in a render or `load`, written inline or given by name, as errors, and `exec`, `batch` or `run` on a database handle (`db`, `…Db`, `…_db`) as warnings.
 
+## Services
+
+`popcan/service` is the SDK with three parts more (`src/service.ts`), for the files of `services/<name>/`:
+
+- `defineService({ title, description, hosts?, app?, apps?, repair?, check? })` is the default export of `index.ts`. It becomes the `meta` that `describe` reports, with `service: { check? }`; a `meta` beside it is refused. `check` is `{ tool, input? }`, a call the server may make by itself.
+- `tool({ description, input, output, needs?, mutates?, risk?, timeoutMs? }, fn)` is a function with `tool: true` in its spec; the description, `input` and `output` are required. It always needs `"db"`.
+- `schedule({ every, ... }, fn)` is a `source` that answers nothing.
+- `fetch` works in both, and takes `key` beside the usual options: it goes to the host as it is and names a secret, never holds one. Unknown options are refused by name.
+
 ## Packages
 
 A request may carry `npm: { imports, code }`: the names a module's lock lets it import and the bundle the supervisor made of them (at most 4 MiB). An import of exactly one of those names reads its namespace from the bundle; the bundle is written to `.popcan/npm.js` and loaded the first time the code imports a package, after the modules are closed, so a package's own code meets the same closed modules as the skill's. Other bare names stay refused, and a name the bundle lacks fails with its name. A name of a module of Node or Bun (`events`, `buffer`, `ws`, `bun` and the rest of `builtinModules`) is refused as `badPath`: Bun keeps its own, so such a pin could never load. Without `npm` nothing changes.

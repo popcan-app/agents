@@ -197,7 +197,7 @@ test.each(refusedLinks)("a tap to %s is refused", async (_, tap, why) => {
 })
 
 const impure: [string, string, string][] = [
-  ["fetch", 'await fetch("https://api.example.com/")', "fetch works in a source or an action"],
+  ["fetch", 'await fetch("https://api.example.com/")', "fetch works in a source, an action"],
   ["a write", 'db.run("delete from docs")', "a render only reads; db.exec"],
   ["http", 'http.fetch("https://api.example.com/")', "a render only reads; http.fetch"],
 ]
@@ -215,7 +215,7 @@ test.each(impure)("a render cannot reach %s", async (_, code, why) => {
 test("a plain function of a skill still has no fetch", async () => {
   const files = { "index.ts": 'import { fn } from "popcan"\nexport const run = fn(() => fetch("https://a.example/"))' }
   const { done } = await play(request(files, DB_HOST), answer)
-  expect(done?.err?.text).toContain("fetch works in a source or an action")
+  expect(done?.err?.text).toContain("fetch works in a source, an action")
 })
 
 test("hooks outside a render are refused", async () => {

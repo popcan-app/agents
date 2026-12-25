@@ -114,6 +114,7 @@ export type FnSpec = {
     hosts: string[]
   }
   action?: { pays: boolean; hosts: string[] }
+  tool?: true
 }
 
 export type Database = { file: string; migrations: string[]; tables: Record<string, Record<string, string>> }

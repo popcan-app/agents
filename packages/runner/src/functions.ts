@@ -87,6 +87,7 @@ export function describeModule(exports: Record<string, unknown>): { meta: unknow
       ...(spec.view === undefined ? {} : { view: spec.view as View }),
       ...(spec.source === undefined ? {} : { source: spec.source as FnSpec["source"] }),
       ...(spec.action === undefined ? {} : { action: spec.action as FnSpec["action"] }),
+      ...(spec.tool === true ? { tool: true } : {}),
       ...hostsIn(exports.meta, name, spec),
     })
   }

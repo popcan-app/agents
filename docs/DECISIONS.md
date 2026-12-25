@@ -156,3 +156,12 @@ Decided by the agent; the maintainer may revisit. A trial: popcan's side and the
 - **The bundler is a file of its own,** `bundler.js`. With the parser inside `supervisor.js` every session of a skill started 3 to 5 ms later, since each one starts from that file.
 - **React comes with the request,** as packages do, and is only a dev dependency here, for the tests. The image does not grow by it.
 - **No `schedule` yet.** `popcan/public` has `server`, `s`, `bookings` and `defineDatabase`; `bookings` asks the host for a module `calendar`, which no server offers yet.
+
+## 22. Services are skills with other words (2026-12-25)
+
+Decided by the agent; the maintainer may revisit. The server's side is popcan's DECISIONS 291.
+
+- **`tool()` and `schedule()` are a function and a source under other names**, so a service has everything a skill has: tests, lints, checkpoints, the database. `tool: true` in a function's spec and `service` in the meta tell the server.
+- **`tool()` is not `server()`.** One is for programs with a key, the other for visitors, and nothing becomes public because of a wrong import: neither module has the other's word.
+- **A tool must say what it takes and answers.** Programs read both, and the server checks every answer against `output`.
+- **The protocol stays at 2.** Only new fields came.

@@ -196,7 +196,7 @@ for (const k of ["Worker", "ShadowRealm", "WebSocket"]) if (globalThis[k] !== un
 open.push(await fetch("file:///etc/hosts").then(() => "fetch", (e) => e.message))
 return open`
   expect(await value(body)).toEqual([
-    'fetch works in a source or an action of a widget module; elsewhere use http from "popcan"',
+    'fetch works in a source, an action, a tool or a schedule; elsewhere use http from "popcan"',
   ])
 })
 
