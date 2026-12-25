@@ -31,7 +31,7 @@ A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `dist/bundl
 
 ### Pages
 
-`{ version: 1, op: "page", source, files }` splits one React file (at most 512 KiB) and builds its browser half. `files` holds `react`, `react-dom` and `scheduler` as above. The answer's value:
+`{ version: 1, op: "page", source, files }` splits one React file (at most 512 KiB) and builds its browser half. `files` holds `react`, `react-dom` and `scheduler` as above; their development and server files may be left out, since no page is built from them. The answer's value:
 
 | Field       | What it is                                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------ |
@@ -42,7 +42,7 @@ A bundle session runs the supervisor's own bundler (`src/bundle.ts`, `dist/bundl
 | `bookings`  | the options of each `bookings()` the server half uses                                            |
 | `shared`    | the names of values both halves hold                                                             |
 
-A refusal starts with `page:` and the line and column. What decides is in docs/ARCHITECTURE.md.
+`browser` carries no licence texts: whoever serves it adds those of the packages it sent. A refusal starts with `page:` and the line and column. What decides is in docs/ARCHITECTURE.md.
 
 ## Shims
 

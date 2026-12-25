@@ -344,6 +344,17 @@ test("the booking page: only its component and the names it calls reach the visi
   expect(again.browser).toBe(halves.browser)
 })
 
+test("React's development and server files may stay behind", async () => {
+  const all = react()
+  const few = Object.fromEntries(Object.entries(all).filter(([p]) => !/\.development\.|server|profiling/.test(p)))
+  expect(Object.keys(few).length).toBeLessThan(Object.keys(all).length / 2)
+  const [whole, trimmed] = [
+    await buildPage(pageRequest(booking, all), fresh()),
+    await buildPage(pageRequest(booking, few), fresh()),
+  ]
+  expect(trimmed.browser).toBe(whole.browser)
+})
+
 test("the browser half calls the server half by name", async () => {
   const halves = await make(booking)
   const dir = fresh()
