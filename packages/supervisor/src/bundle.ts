@@ -231,10 +231,14 @@ export async function buildPage(req: PageRequest, dir: string): Promise<Halves> 
   built(out, dir)
   const real = realpathSync(root)
   for (const [file, input] of Object.entries(out.metafile?.inputs ?? {})) {
+    if (file.startsWith("node:"))
+      refuse(`bundle: a package imports ${file}, a module of Node, which a page does not have`)
     const path = relative(real, resolve(file))
     if (!OWN.has(path) && packageOf(path) === undefined)
       refuse(`bundle: a package takes ${JSON.stringify(posix.basename(file).slice(0, 200))}, which is not in its files`)
     const open = input.imports.find((i) => i.external)
+    if (open && BUILTIN.has(open.path.replace(/^node:/, "")))
+      refuse(`bundle: a package imports ${open.path}, a module of Node, which a page does not have`)
     if (open) refuse(`bundle: the page imports ${open.original ?? open.path}, which is not in its packages`)
   }
   if (out.outputs.length !== 1 || out.outputs[0]?.kind !== "entry-point")

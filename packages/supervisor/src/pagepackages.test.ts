@@ -103,6 +103,8 @@ test("a package runs nothing while the page is built", async () => {
 test.each([
   ["a module that is not there", 'import x from "nowhere"; export default x', "nowhere"],
   ["a module of Bun", 'import { file } from "bun"; export default file', "bun"],
+  ["a module of Node", 'module.exports = require("events")', "imports node:events, a module of Node"],
+  ["files of Node", 'module.exports = require("fs")', "imports fs, a module of Node"],
   ["a native addon", 'module.exports = require("./x.node")', "native addon"],
 ])("a package with %s is refused", async (_name, code, why) => {
   const files = { ...packed(code), "node_modules/a-pack/x.node": file("x") }
