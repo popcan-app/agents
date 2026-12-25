@@ -42,6 +42,10 @@ function leading(v: unknown): { value: string; whole: boolean } | undefined {
   const literal = text(v)
   if (literal !== undefined) return { value: literal, whole: true }
   const n = unwrap(v)
+  if (n?.type === "BinaryExpression" && n.operator === "+") {
+    const first = leading(n.left)
+    return first && { value: first.value, whole: false }
+  }
   if (n?.type !== "TemplateLiteral") return undefined
   const first = nodes(n.quasis)[0]?.value as { cooked?: string } | undefined
   return { value: first?.cooked ?? "", whole: nodes(n.expressions).length === 0 }

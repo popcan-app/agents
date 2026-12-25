@@ -39,6 +39,19 @@ test("reports hosts, needs, mutations, leaks and code built at run time", () => 
   expect(messages('eval("1"); import(name)')).toHaveLength(2)
 })
 
+const fetched = (address: string) => messages(`export const run = fn({}, (p) => http.fetch(${address}))`)
+
+test("an address may be joined after its literal host", () => {
+  expect(fetched('"https://api.example.com/v1/" + p.id')).toEqual([])
+  expect(fetched('"https://api.example.com/v1/" + p.id + "?q=" + p.q')).toEqual([])
+  expect(fetched("`https://api.example.com/${p.id}` + p.q")).toEqual([])
+  expect(fetched('"https://evil.example.net/" + p.id')).toEqual([
+    "run calls http.fetch on evil.example.net, which is not in meta.hosts",
+  ])
+  for (const address of ['"https://" + p.host + "/x"', 'p.base + "https://api.example.com/"', '"/v1/" + p.id'])
+    expect(fetched(address)[0]).toContain("on an address built at run time")
+})
+
 test("lint warns about duplicate keys and reports every broken file", () => {
   const found = lint({ "a.ts": "export const o = { a: 1, a: 2 }", "b.ts": "const = 1", "c.json": "{" }, limits)
   expect(found.map((p) => [p.file, p.severity])).toEqual([
