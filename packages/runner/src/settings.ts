@@ -38,7 +38,8 @@ export class Settings {
     return Object.freeze({
       get: (name: unknown): unknown => {
         const s = known(name)
-        return this.#host()?.get?.(s.name) ?? structuredClone(s.default)
+        const v = this.#host()?.get?.(s.name)
+        return kindOf(v) === s.kind ? v : structuredClone(s.default)
       },
       ref: (name: unknown): unknown => {
         const s = known(name)

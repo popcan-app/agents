@@ -18,6 +18,8 @@ test("a setting answers its value, else its default", () => {
     ["only", "list", undefined],
     ["days", "number", undefined],
   ])
+  got.set("days", "five")
+  expect(s.get("days")).toBe(3)
   expect((new Settings(() => undefined).define(spec) as Handle).get("days")).toBe(3)
 })
 
