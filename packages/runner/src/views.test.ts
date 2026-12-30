@@ -164,3 +164,16 @@ test("cut", async () => { await testWidget(orders, { config: { top: 99 } }) })`
     [false, expect.stringContaining('size l: cut "Orders" in 5')],
   ])
 })
+
+test("describe finds the settings although nothing imports them, and a run reads them", async () => {
+  const settings = `import { defineSettings } from "popcan"
+export const settings = defineSettings({ days: { label: "Days", default: 3 } })`
+  const read =
+    'import { settings } from "./settings"\nimport { fn } from "popcan"\nexport const n = fn(() => settings.get("days"))'
+  expect((await call({ "index.ts": INDEX, "settings.ts": settings }, { op: "describe" })).done?.settings).toEqual([
+    { name: "days", label: "Days", kind: "number", default: 3 },
+  ])
+  const over: Partial<Request> = { op: "call", fn: "n", modules: { settings: ["get"] }, js: {} }
+  const { done } = await play(request({ "index.ts": read, "settings.ts": settings }, over), () => ({ value: 8 }))
+  expect(done?.value).toBe(8)
+})

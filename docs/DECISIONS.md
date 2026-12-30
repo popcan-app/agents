@@ -176,3 +176,13 @@ Decided by the agent; the maintainer may revisit. The server's side is popcan's 
 - **The session says which packages it needs** and is asked again with their files, since only the bundler reads the source. A page without packages is built in one session, as before.
 - **The inputs of a finished page are looked at**: every file is the page's or one of a package. What a package takes from elsewhere would reach strangers.
 - **A failed call has one of five words** and never more: `input`, `often`, `day`, `later`, `failed`.
+
+## NEXT. Settings of a skill, and codes that leave over the network
+
+Decided by the agent; the maintainer may revisit.
+
+- **`defineSettings` only names the settings.** The server keeps the values and hands them out through `settings.get`, so code cannot write one. A server that has no such module gets the defaults.
+- **A setting has the kind of its default**: a text, a number, a switch or a list of texts. `needed` says that nothing works without it.
+- **`settings.ref` is a mark, not a value.** A declaration is read once and approved; the value may change every day.
+- **`sends` in the lint is narrower than `sinks`.** A sign-in code must not reach `http.fetch`, while a token the site gave out itself has to, so names like `token` do not count there.
+- **The protocol stays at 2.** Only new fields came.

@@ -4,10 +4,10 @@ import type { Database, FnSpec } from "./wire"
 
 const NODE = Symbol("popcan.node")
 const SIZES = ["s", "m", "l", "w"]
-const VIEW_FILE = /^(db|wallet|widgets)\.(ts|tsx)$|^widgets\/[^/]+\.(ts|tsx)$|^pages\/[^/]+\.(mdx|ts|tsx)$/
+const VIEW_FILE = /^(db|settings|wallet|widgets)\.(ts|tsx)$|^widgets\/[^/]+\.(ts|tsx)$|^pages\/[^/]+\.(mdx|ts|tsx)$/
 const MODULE_FILE = /^[^/]+\.(ts|tsx)$|^pages\/[^/]+\.(mdx|ts|tsx)$/
 const TEST_FILE = /(^|\/|\.)test\.\w+$/
-const DECLARES = /\bdefine(Widget|Wallet|Database|Page)\b|\b(source|action)\s*\(/
+const DECLARES = /\bdefine(Widget|Wallet|Database|Page|Settings)\b|\b(source|action)\s*\(/
 const MAX_DEPTH = 50
 const SPAN = /^(\d{1,4})(m|h|d)$/
 const MINUTES = { m: 1, h: 60, d: 1440 }

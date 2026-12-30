@@ -16,6 +16,7 @@ const spec: LintSpec = {
   packages: null,
   sources: ["codes"],
   sinks: ["log"],
+  sends: ["http.*"],
   actions: ["devices"],
 }
 
@@ -37,6 +38,17 @@ test("reports hosts, needs, mutations, leaks and code built at run time", () => 
   expect(tapped).toContain('run calls devices.tap, which needs "devices"; add it to needs')
   expect(messages("const { code } = codes.wait(); log(code)")[0]).toContain("reaches log")
   expect(messages('eval("1"); import(name)')).toHaveLength(2)
+})
+
+test("a sign-in code goes nowhere over the network, a token of the site does", () => {
+  const sent = "const { code } = codes.wait(); const got = codes.totp()\n"
+  for (const call of [
+    'http.fetch("https://api.example.com/" + code)',
+    'fetch("https://api.example.com/", { body: got.code })',
+    'http.fetch("https://api.example.com/", { body: JSON.stringify({ c: codes.wait().code }) })',
+  ])
+    expect(messages(sent + call)[0]).toContain("a sign-in code reaches http.fetch")
+  expect(messages('const a = load(); http.fetch("https://api.example.com/", { headers: { a: a.token } })')).toEqual([])
 })
 
 const fetched = (address: string) => messages(`export const run = fn({}, (p) => http.fetch(${address}))`)

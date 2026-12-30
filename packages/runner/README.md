@@ -8,20 +8,21 @@ Frames on standard input and output: four bytes of length, big endian, then JSON
 
 The server sends one `Request`: the version, the operation, the skill's files, the limits and the names of the host functions. Version 2 adds `slug` (whose files these are, for refs and links) and `layout` (`skill` or `module`) and the module parts below; the runner still takes version 1 requests, which simply leave both out. The runner answers with messages and ends with exactly one `done`, unless the script ended its process. `host`, `now`, `rand`, `checkpoint` and `stepBegin` wait for a `Reply`; `log`, `step` and `stepEnd` do not.
 
-| Operation         | Runs the skill's code | `done` carries                   |
-| ----------------- | --------------------- | -------------------------------- |
-| `describe`        | its top level         | `meta`, `functions`, `databases` |
-| `call`            | yes                   | `value`                          |
-| `test`            | yes                   | `outcomes`                       |
-| `lint`, `analyze` | no                    | `problems`                       |
-| `checks`          | no                    | `checks`                         |
+| Operation         | Runs the skill's code | `done` carries                               |
+| ----------------- | --------------------- | -------------------------------------------- |
+| `describe`        | its top level         | `meta`, `functions`, `databases`, `settings` |
+| `call`            | yes                   | `value`                                      |
+| `test`            | yes                   | `outcomes`                                   |
+| `lint`, `analyze` | no                    | `problems`                                   |
+| `checks`          | no                    | `checks`                                     |
 
 ## Views and databases
 
-`describe` and a `call` of a name the entry does not export also load `db`, `wallet`, `widgets`, `widgets/*` and `pages/*` (`.ts` or `.tsx`) beside the entry, when the file holds `defineDatabase`, `defineWallet`, `defineWidget`, `definePage`, `source(` or `action(` (`src/views.ts`), and every `pages/*.mdx`.
+`describe` and a `call` of a name the entry does not export also load `db`, `settings`, `wallet`, `widgets`, `widgets/*` and `pages/*` (`.ts` or `.tsx`) beside the entry, when the file holds `defineDatabase`, `defineSettings`, `defineWallet`, `defineWidget`, `definePage`, `source(` or `action(` (`src/views.ts`), and every `pages/*.mdx`.
 
 - `defineWidget` and `defineWallet` make functions with a `view` in their spec: the kind, the sizes and the id. A call gives `{ config }` with `clock` and `weather` when the server sends them, and answers a list: `{ size, definition, table? }` for every declared size, or the Wallet items.
 - A `.tsx` file uses `popcan/jsx-runtime`, which knows the components of `popcan/widgets` and the skill's own. The result is plain JSON; an HTML element, words between tags and a part in the wrong place are refused. React does not exist here.
+- `defineSettings` is reported in `settings` (`src/settings.ts`). `get` asks the host's `settings.get` and falls back to the default; `ref` is `{ __setting: name }`, which the server resolves in a declaration.
 - `defineDatabase` is reported in `databases`. Its handle calls the host's `db.migrate` before its first statement.
 - A view says what else it depends on with `dependsOn: { clock: "5m", weather: true }` and `ttl: "2h"`; `describe` reports the steps in minutes, and the defaults of `config`. A step of nothing and a place for the weather are refused, not left out. What the rest means is the server's to decide.
 - `definePage` makes a view of the kind `page`. `pages/<name>.mdx` is turned into a module line for line (`src/mdx.ts`): the imports and exports it starts with, then Markdown, `{expressions}` and the parts of `popcan/pages`. Its view is named `page_<name>`. `load` reads the data, the text sees `data`, `config`, `clock` and `weather`. A value between the words is escaped, so data never becomes Markdown. HTML in a page, front matter and a file over 128 KiB are compile problems with their line. `src/pages.ts` turns the parts into the tree `{ title, icon, description, blocks }`.

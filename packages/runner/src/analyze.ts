@@ -24,6 +24,7 @@ const MAX_SHOWN = 4
 
 const CREDENTIAL =
   /^(password|passwd|passcode|pin|otp|secret|client_?secret|token|access_?token|refresh_?token|id_?token|auth_?token|api_?key|cookie|set-cookie|authorization)$/i
+const NO_SENDING = "a code goes into the app or page that asked for it, never over the network"
 const SECRET_PARTS = new Set(["code", "link", "url", "value"])
 const STOPS = new Set(["checkpoint", "checkpoint.soft", "assert"])
 
@@ -33,7 +34,7 @@ type Body = { unit: Unit; node: Node }
 type Summary = { calls: Call[]; refs: Body[] }
 type Fn = { name: string; needs: string[]; mutates: boolean }
 type Missing = { unit: Unit; call: Node; name: string; need: string }
-type Secrets = { values: Set<string>; objects: Set<string> }
+type Secrets = { values: Set<string>; objects: Set<string>; named: boolean }
 
 const full = (c: Callee): string => (c.module === "" ? c.name : `${c.module}.${c.name}`)
 const isSecretPart = (name: string): boolean => SECRET_PARTS.has(name) || CREDENTIAL.test(name)
@@ -182,22 +183,20 @@ class Analyzer {
           found = isSecretPart(m.property)
           return false
         }
-        found = CREDENTIAL.test(m.property)
+        found = secrets.named && CREDENTIAL.test(m.property)
       }
       return !found
     })
     return found
   }
 
-  #isSink(c: Callee): boolean {
-    return (this.#spec.sinks ?? []).some((s) =>
-      s.endsWith(".*") ? c.module === s.slice(0, -2) : c.module === "" && c.name === s,
-    )
+  #isSink(c: Callee, sinks: string[] | null | undefined): boolean {
+    return (sinks ?? []).some((s) => (s.endsWith(".*") ? c.module === s.slice(0, -2) : c.module === "" && c.name === s))
   }
 
-  #leaks(unit: Unit): void {
+  #secrets(unit: Unit, named: boolean): Secrets {
     const { program } = unit.file
-    const secrets: Secrets = { values: new Set(), objects: new Set() }
+    const secrets: Secrets = { values: new Set(), objects: new Set(), named }
     for (let round = 0; round < 8; round++) {
       const before = secrets.values.size + secrets.objects.size
       walk(program, this.#budget, (n) => {
@@ -207,10 +206,19 @@ class Analyzer {
       })
       if (secrets.values.size + secrets.objects.size === before) break
     }
-    walk(program, this.#budget, (n) => {
+    return secrets
+  }
+
+  #leaks(unit: Unit): void {
+    const secrets = this.#secrets(unit, true)
+    const codes = this.#secrets(unit, false)
+    walk(unit.file.program, this.#budget, (n) => {
       const c = n.type === "CallExpression" ? this.#callee(unit, n.callee) : undefined
-      if (!c || !this.#isSink(c)) return true
+      if (!c) return true
       const args = nodes(n.arguments)
+      if (this.#isSink(c, this.#spec.sends) && args.some((a) => this.#secret(unit, a, codes)))
+        this.#report(unit, n, "error", `a sign-in code reaches ${full(c)}; ${NO_SENDING}`)
+      if (!this.#isSink(c, this.#spec.sinks)) return true
       const shown = full(c) === "step" ? args.slice(0, 1) : args
       if (shown.some((a) => this.#secret(unit, a, secrets))) {
         const what = `a sign-in code, password or token reaches ${full(c)}`

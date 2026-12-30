@@ -10,6 +10,7 @@ import { cleanPath, resolveEntry, resolveImport } from "./paths"
 import { publicParts } from "./public"
 import { s } from "./schema"
 import { metaOfService, serviceParts } from "./service"
+import { Settings } from "./settings"
 import { components, Databases, declaresViews, isBag, jsxRuntime, views, widgetTester } from "./views"
 import { fetchShim, work } from "./work"
 import { type Channel, clip, Failure, failure, type Message, type Outcome, type Request, type WireError } from "./wire"
@@ -52,6 +53,7 @@ export class Session {
   #views: string[] = []
   #index: string | undefined
   #databases = new Databases(() => undefined)
+  #settings = new Settings(() => undefined)
   #calls = 0
   #lines = 0
   readonly #npm: ReadonlySet<string>
@@ -72,7 +74,11 @@ export class Session {
     switch (this.#req.op) {
       case "describe": {
         const all = await this.#all(exports)
-        return this.#json({ ...describeModule(all), databases: this.#databases.all }) as Done
+        return this.#json({
+          ...describeModule(all),
+          databases: this.#databases.all,
+          settings: this.#settings.all,
+        }) as Done
       }
       case "call": {
         const all = Object.hasOwn(exports, name) && !this.#module ? this.#placed(exports) : await this.#all(exports)
@@ -205,6 +211,7 @@ export class Session {
     const globals: Exports = { step: this.#stepper(), checkpoint, assert: this.#assert.bind(this) }
     const { [FIT]: fit, ...modules } = await this.#modules()
     this.#databases = new Databases(() => modules.db as never)
+    this.#settings = new Settings(() => modules.settings)
     const primary = (): unknown => this.#databases.primary()
     const context = (params: Record<string, unknown>): Record<string, unknown> => ({
       db: primary() ?? modules.db,
@@ -220,6 +227,7 @@ export class Session {
       {
         testPage: pageTester(() => fit),
         defineDatabase: this.#databases.define,
+        defineSettings: this.#settings.define,
         testWidget: widgetTester(() => fit),
       },
     )

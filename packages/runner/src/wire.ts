@@ -52,6 +52,8 @@ export type LintSpec = {
   packages: Record<string, { arg: number; need: string }> | null
   sources: string[] | null
   sinks: string[] | null
+  /** Where a code of a source must not go, while a credential of another name may. */
+  sends?: string[] | null
   actions: string[] | null
   strict?: string[] | null
   metaNeeds?: string[] | null
@@ -119,6 +121,14 @@ export type FnSpec = {
 
 export type Database = { file: string; migrations: string[]; tables: Record<string, Record<string, string>> }
 
+export type Setting = {
+  name: string
+  label: string
+  kind: "text" | "number" | "switch" | "list"
+  default: unknown
+  needed?: boolean
+}
+
 export type Check = { file: string; line: number; kind: string; name: string; args: Record<string, string> }
 
 export type Message =
@@ -136,6 +146,7 @@ export type Message =
       meta?: unknown
       functions?: FnSpec[]
       databases?: Database[]
+      settings?: Setting[]
       outcomes?: Outcome[]
       problems?: Problem[]
       checks?: Check[]
