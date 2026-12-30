@@ -11,6 +11,8 @@ RUN bun install --frozen-lockfile --ignore-scripts && bun run build \
 
 FROM ${BUN_IMAGE} AS root
 RUN set -eu; \
+    apk upgrade --no-cache; \
+    apk add --no-cache 'musl>=1.2.6-r5'; \
     mkdir -p /out/lib /out/usr/lib /out/usr/local/lib/agents /out/usr/share/doc/agents; \
     cp -P /lib/ld-musl-*.so.1 /out/lib/; \
     for f in /lib/libc.musl-*.so.1 /usr/lib/libc.musl-*.so.1; do \

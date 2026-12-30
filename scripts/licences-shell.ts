@@ -6,11 +6,11 @@ const TEXTS: Record<string, string> = {
   "alpine/GPL-2.0.txt": "spdx/license-list-data/v3.27.0/text/GPL-2.0-only.txt",
   "alpine/MPL-2.0.txt": "spdx/license-list-data/v3.27.0/text/MPL-2.0.txt",
   "alpine/ncurses.txt": "mirror/ncurses/87c2c84cbd2332d6d94b12a1dcaf12ad1a51a938/COPYING",
-  "alpine/openssl.txt": "openssl/openssl/openssl-3.5.8/LICENSE.txt",
+  "alpine/openssl.txt": "openssl/openssl/openssl-3.5.10/LICENSE.txt",
   "alpine/pcre2.md": "PCRE2Project/pcre2/pcre2-10.49/LICENCE.md",
   "alpine/ripgrep-MIT.txt": "BurntSushi/ripgrep/15.1.0/LICENSE-MIT",
   "alpine/ripgrep-UNLICENSE.txt": "BurntSushi/ripgrep/15.1.0/UNLICENSE",
-  "alpine/zlib.txt": "madler/zlib/v1.3.2/LICENSE",
+  "alpine/zlib.txt": "madler/zlib/v1.4/LICENSE",
   "go/LICENSE.txt": "golang/go/go1.27.5/LICENSE",
 }
 

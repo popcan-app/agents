@@ -35,7 +35,8 @@ COPY --chmod=0555 images/shell/python /usr/local/bin/python3
 COPY --chmod=0444 LICENSE NOTICE /usr/share/doc/agents/
 COPY images/agents/licenses images/shell/licenses /usr/share/doc/agents/licenses/
 RUN set -eu; \
-    apk add --no-cache bash ripgrep tar; \
+    apk upgrade --no-cache; \
+    apk add --no-cache bash ripgrep tar 'busybox>=1.37.0-r35' 'libcrypto3>=3.5.10-r0' 'musl>=1.2.6-r5' 'zlib>=1.4-r0'; \
     rm -f /usr/local/bin/docker-entrypoint.sh; \
     awk -F: '/^P:/{p=$2} /^V:/{v=$2} /^L:/{l=$2} /^U:/{u=substr($0,3)} /^c:/{c=$2} /^$/{print p, v, "|", l, "|", u, "| aports", c}' \
       /lib/apk/db/installed > /usr/share/doc/agents/packages.txt; \
