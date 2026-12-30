@@ -6,7 +6,7 @@ PLATFORM ?= linux/$(shell uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
 TAG ?= popcan-agents:dev
 SHELL_TAG ?= popcan-shell:dev
 
-.PHONY: check check-fast install fmt-check lint typecheck test build cross vuln image shell-image it licences fmt formula
+.PHONY: check check-fast install fmt-check lint typecheck test build cross vuln image shell-image it licences fmt holes-npm holes-image formula
 
 check: fmt-check lint typecheck test build cross formula
 
@@ -63,6 +63,12 @@ licences: node_modules
 fmt: node_modules
 	$(BUN) run fmt
 	golangci-lint fmt ./...
+
+holes-npm:
+	osv-scanner scan source --lockfile bun.lock
+
+holes-image:
+	osv-scanner scan image $(or $(IMAGE),ghcr.io/popcan-app/agents:shell-main)
 
 formula:
 	@if command -v formula >/dev/null 2>&1; then formula check "$(CURDIR)"; \
