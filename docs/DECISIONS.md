@@ -186,3 +186,10 @@ Decided by the agent; the maintainer may revisit.
 - **`settings.ref` is a mark, not a value.** A declaration is read once and approved; the value may change every day.
 - **`sends` in the lint is narrower than `sinks`.** A sign-in code must not reach `http.fetch`, while a token the site gave out itself has to, so names like `token` do not count there.
 - **The protocol stays at 2.** Only new fields came.
+
+## NEXT. A failed test says where it broke (2027-01-01)
+
+Decided by the agent; the maintainer may revisit. The server's side is popcan's DECISIONS 584.
+
+- **An outcome carries `at`, `step` and `checkpoint`**: at most three places in the skill's own files, innermost first, the last step and the last checkpoint that passed. Frames of the runner, of packages and of the server's own helpers are left out.
+- **The protocol stays at 2.** Only new fields came, and a server that does not know them drops them.

@@ -83,7 +83,18 @@ export type Packages = { imports: string[]; code: string }
 
 export type Reply = { value?: unknown; number?: number; skip?: boolean; err?: WireError }
 
-export type Outcome = { name: string; ok: boolean; error?: string; millis: number }
+export type Place = { file: string; line: number }
+
+/** A failed test also says where in the skill's files it broke, innermost first, and the last step and passed checkpoint. */
+export type Outcome = {
+  name: string
+  ok: boolean
+  error?: string
+  millis: number
+  at?: Place[]
+  step?: string
+  checkpoint?: string
+}
 
 export type FnSpec = {
   name: string

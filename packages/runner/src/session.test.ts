@@ -68,6 +68,60 @@ test("bad", () => { expect({ a: 1 }).toEqual({ a: 2 }) })`,
   ])
 })
 
+test("a failed test says where in the skill it broke and how far it came", async () => {
+  const files = {
+    "index.ts": 'export { run } from "./sync"',
+    "sync.ts": `import { checkpoint, devices, fn, step } from "popcan"
+const open = (): void => {
+  devices.launch(0, "x")
+}
+export const run = fn({ why: "r" }, () => {
+  step("Open")
+  checkpoint("Closed", {})
+  open()
+})`,
+    "index.test.ts": `import { test, expect } from "popcan/test"
+import { run } from "./index"
+test("run", async () => {
+  await run({})
+})
+test("plain", () => {
+  expect(1).toBe(2)
+})`,
+  }
+  const over: Partial<Request> = {
+    op: "test",
+    entry: "index.test.ts",
+    run: true,
+    modules: { devices: ["launch"] },
+  }
+  const { done } = await play(request(files, over), (m) =>
+    m.kind === "host" ? { err: { text: "no app", host: 1 } } : { value: {} },
+  )
+  expect(done?.outcomes?.map((o) => Object.assign(o, { millis: 0 }))).toEqual([
+    {
+      name: "run",
+      ok: false,
+      error: "no app",
+      at: [
+        { file: "sync.ts", line: 3 },
+        { file: "sync.ts", line: 8 },
+        { file: "index.test.ts", line: 4 },
+      ],
+      step: "Open",
+      checkpoint: "Closed",
+      millis: 0,
+    },
+    {
+      name: "plain",
+      ok: false,
+      error: "scripthost: script error: expected 1 to be 2",
+      at: [{ file: "index.test.ts", line: 7 }],
+      millis: 0,
+    },
+  ])
+})
+
 test("failures carry their kind", async () => {
   expect(await kinds({ "index.ts": "export const = 1" })).toEqual(["compile"])
   expect(await kinds({ "a.ts": "" })).toEqual(["notFound"])

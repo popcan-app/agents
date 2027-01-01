@@ -13,7 +13,17 @@ import { metaOfService, serviceParts } from "./service"
 import { Settings } from "./settings"
 import { components, Databases, declaresViews, isBag, jsxRuntime, views, widgetTester } from "./views"
 import { fetchShim, work } from "./work"
-import { type Channel, clip, Failure, failure, type Message, type Outcome, type Request, type WireError } from "./wire"
+import {
+  type Channel,
+  clip,
+  Failure,
+  failure,
+  type Message,
+  type Outcome,
+  type Place,
+  type Request,
+  type WireError,
+} from "./wire"
 
 const PAGES = "popcan/pages"
 const WIDGETS = "popcan/widgets"
@@ -34,6 +44,7 @@ const DEVICE_GLOBALS = ["withApp", "switchTo", "atomic"]
 const MAX_NAME = 200
 const MAX_CHECK_NAME = 80
 const MAX_TESTS = 500
+const MAX_PLACES = 3
 const MAX_TEXT = 2000
 const HOST_FILE = ".popcan/host.js"
 const NPM_FILE = ".popcan/npm.js"
@@ -54,6 +65,7 @@ export class Session {
   #index: string | undefined
   #databases = new Databases(() => undefined)
   #settings = new Settings(() => undefined)
+  #reached: { step?: string; checkpoint?: string } = {}
   #calls = 0
   #lines = 0
   readonly #npm: ReadonlySet<string>
@@ -343,15 +355,21 @@ export class Session {
     this.#wire.send({ kind: "log", level, text: clip(args.map(shown).join(" "), MAX_TEXT) })
   }
 
-  #where(): { file: string; line: number } {
+  #places(stack: string, most: number): Place[] {
     const root = this.#root + sep
-    for (const row of (new Error("where").stack ?? "").split("\n")) {
+    const out: Place[] = []
+    for (const row of stack.split("\n")) {
       const at = row.indexOf(root)
       const [, path, line] = at < 0 ? [] : (/^(.+?):(\d+):\d+\)?$/.exec(row.slice(at + root.length)) ?? [])
       const file = path?.replace(/\.mdx\.tsx$/, ".mdx")
-      if (file !== undefined && Object.hasOwn(this.#req.files, file)) return { file, line: Number(line) }
+      if (file !== undefined && Object.hasOwn(this.#req.files, file)) out.push({ file, line: Number(line) })
+      if (out.length === most) break
     }
-    return { file: "", line: 0 }
+    return out
+  }
+
+  #where(): Place {
+    return this.#places(new Error("where").stack ?? "", 1)[0] ?? { file: "", line: 0 }
   }
 
   #checkpoint(name: unknown, opts: unknown, soft: boolean): unknown {
@@ -365,7 +383,9 @@ export class Session {
       opts: this.#json(opts),
       ...at,
     }
-    return this.#wire.ask(m).value ?? null
+    const passed = this.#wire.ask(m).value ?? null
+    if (passed !== null) this.#reached.checkpoint = clip(String(name), MAX_CHECK_NAME)
+    return passed
   }
 
   #assert(name: unknown, ok: unknown, data?: unknown): void {
@@ -391,7 +411,10 @@ export class Session {
     }
     return (name, f) => {
       const label = clip(String(name), MAX_NAME)
-      if (this.#req.op !== "describe") this.#wire.send({ kind: "step", label })
+      if (this.#req.op !== "describe") {
+        this.#wire.send({ kind: "step", label })
+        this.#reached.step = label
+      }
       if (typeof f !== "function") return undefined
       if (this.#req.op === "describe") throw failure("describe", "step")
       const top = depth === 0
@@ -433,13 +456,16 @@ export class Session {
     for (const t of tests.slice(0, MAX_TESTS)) {
       const start = Date.now()
       let error: string | undefined
+      let where: Partial<Outcome> = {}
+      this.#reached = {}
       try {
         await t.run({})
       } catch (e) {
         error = clip(errorOf(e).text, MAX_TEXT)
+        where = { at: this.#places(stackOf(e), MAX_PLACES), ...this.#reached }
       }
       const millis = Math.trunc(Date.now() - start)
-      out.push({ name: clip(t.name, MAX_NAME), ok: error === undefined, error, millis })
+      out.push({ name: clip(t.name, MAX_NAME), ok: error === undefined, error, millis, ...where })
     }
     return out
   }
@@ -474,6 +500,15 @@ function shown(v: unknown): string {
     }
   }
   return String(v)
+}
+
+function stackOf(e: unknown): string {
+  try {
+    const stack: unknown = (e as Error | null)?.stack
+    return typeof stack === "string" ? stack : ""
+  } catch {
+    return ""
+  }
 }
 
 export function errorOf(e: unknown): WireError {
